@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [2026-11-27]
+
+### Changed
+
+- `bash/.bash_aliases`: `cc`, `ac`, and `pc` update their agent before continuing the session.
+
 ## [2026-11-16]
 
 ### Changed

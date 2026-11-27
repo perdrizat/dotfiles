@@ -6,9 +6,9 @@ alias gs='git status'
 alias gd='git diff'
 alias gr='git restore'
 alias grep='grep --color=auto'
-alias cc='claude --continue'
-alias ac='agy -c'
-alias pc='pi --continue'
+alias cc='claude update; claude --continue'
+alias ac='agy update; agy -c'
+alias pc='pi update --all; pi --continue'
 # md <file.md> — render markdown with glow in the pager, wrapped to the current
 # terminal width. Uses bash's $COLUMNS (correct inside tmux), not `tput cols`,
 # which reports 80 in a command substitution because its stdout is a pipe rather
