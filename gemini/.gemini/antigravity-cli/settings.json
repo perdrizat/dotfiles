@@ -3,7 +3,7 @@
   "allowNonWorkspaceAccess": true,
   "colorScheme": "dark",
   "enableTelemetry": false,
-  "enableTerminalSandbox": true,
+  "enableTerminalSandbox": false,
   "model": "GPT-OSS 120B (Medium)",
   "permissions": {
     "allow": [

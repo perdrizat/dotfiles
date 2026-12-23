@@ -459,9 +459,9 @@ elif [ -f "$AGY_SETTINGS" ]; then
         missing_items+=("agy-settings")
     fi
 
-    # Terminal sandbox and toolPermission must match CAN_SUDO (containers use the outer container as the sandbox)
-    if ! jq -e --argjson want "$CAN_SUDO" '.enableTerminalSandbox == $want' "$AGY_SETTINGS" >/dev/null 2>&1; then
-        print_row "agy settings.json" "${YELLOW}~ enableTerminalSandbox${NC}" "want $CAN_SUDO (re-run setup.sh)"
+    # Terminal sandbox is disabled by default; toolPermission still matches CAN_SUDO (containers auto-approve)
+    if ! jq -e '.enableTerminalSandbox == false' "$AGY_SETTINGS" >/dev/null 2>&1; then
+        print_row "agy settings.json" "${YELLOW}~ enableTerminalSandbox${NC}" "want false (re-run setup.sh)"
         missing_items+=("agy-settings")
     fi
     if ! jq -e --arg want "$AGY_TOOL_PERMISSION" '.toolPermission == $want' "$AGY_SETTINGS" >/dev/null 2>&1; then
