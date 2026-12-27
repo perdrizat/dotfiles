@@ -8,7 +8,7 @@ DOTFILES_DIR="$HOME/dotfiles"
 
 # --- Shared variables (also used by validate_setup.sh) ---
 PREREQS=(git curl stow age unzip)
-APT_PACKAGES=(build-essential jq tmux)
+APT_PACKAGES=(build-essential jq tmux shellcheck gitleaks)
 STOW_SKIP=(.git agents claude pi)
 DOTFILES_SSH_REMOTE="git@github.com:perdrizat/dotfiles.git"
 DOTFILES_HTTPS_REMOTE="https://github.com/perdrizat/dotfiles.git"

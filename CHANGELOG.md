@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- `setup.sh`: install `shellcheck` and `gitleaks` by default.
+
 ### Changed
 
 - `gemini/.gemini/antigravity-cli/settings.json`, `setup.sh`, `bin/bin/validate_setup.sh`: disable Antigravity's terminal sandbox everywhere (`enableTerminalSandbox: false` in the template, forward-merged like other policy keys) instead of tying it to `$CAN_SUDO`; validator expects `false`.
