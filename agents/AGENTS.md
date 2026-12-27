@@ -5,8 +5,10 @@ where it says something different.
 
 ## Working style
 
-- **Test first.** For new behaviour and bug fixes, write the failing test, then the code. Prove that a change works by running it,
-  not only by reading it. Say what you did not check.
+- **Test first.** For new behaviour and bug fixes, write the failing test, then the code.
+- **Verify in the real thing, not only with tests.** Follow the repo's `verify` skill (`.claude/skills/verify/SKILL.md`): run what you
+  changed, then try to break it. If there is none, work out how to run and check this change, and propose the steps as a `verify` skill
+  in a separate pull request. Not needed for docs. Say what you ran, what it showed, and what you did not check.
 - **No emojis** in output. For status use `✓` (OK), `~` (warning) and `x` (failed).
 - **Scratch files** go in the repo's `.tmp/`, which git ignores.
 - **Subagents use a cheaper model, never the inherited one.** In Claude Code this is preset (`sonnet`; use `haiku` for simple

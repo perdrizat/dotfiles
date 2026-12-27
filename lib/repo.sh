@@ -73,3 +73,8 @@ repo_default_branch() {
     done
     echo main
 }
+
+# How to run the project and check a change: written by hand or by /verify, or by /run-skill-generator (run-<name>)
+repo_has_verify_skill() {
+    compgen -G "${1:-.}/.claude/skills/verify/SKILL.md" >/dev/null || compgen -G "${1:-.}/.claude/skills/run-*/SKILL.md" >/dev/null
+}

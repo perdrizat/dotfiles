@@ -111,6 +111,7 @@ elif [ ! -e CONTRIBUTING.md ] && [ ! -L AGENTS.md ]; then
 
 - Check (run before every commit): \`TODO\`
 - Run: \`TODO\`
+- Verify a change in the real thing: \`.claude/skills/verify/SKILL.md\` (TODO: in Claude Code, \`/run-skill-generator\` works out how to run it)
 
 ## Conventions
 
