@@ -50,7 +50,9 @@ if [ -f AGENTS.md ] && [ ! -L AGENTS.md ]; then
     elif [ -e CLAUDE.md ] || [ -e CLAUDE.local.md ]; then
         note CLAUDE.md "Exists" "Claude then ignores AGENTS.md, unless this file imports it (@AGENTS.md)"
     fi
-    grep -qxE '/?(AGENTS|CLAUDE)\.md' .gitignore 2>/dev/null \
+    is_link_to_contributing GEMINI.md \
+        && bad GEMINI.md "Leftover link" "from an older layout" "remove the GEMINI.md link"
+    grep -qxE '/?(AGENTS|CLAUDE|GEMINI)\.md' .gitignore 2>/dev/null \
         && bad .gitignore "Hides agent files" "AGENTS.md must be committed" "un-ignore AGENTS.md"
 fi
 

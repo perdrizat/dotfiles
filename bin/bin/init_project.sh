@@ -4,7 +4,7 @@
 # Usage: init_project.sh [project-name]     (in the project; name defaults to the directory name)
 #
 # New project:       AGENTS.md, CONTRIBUTING.md, .tmp/. Works before the first commit and without a remote.
-# Existing project:  the old layout (CONTRIBUTING.md for agents, CLAUDE.md/AGENTS.md links to it) becomes
+# Existing project:  the old layout (CONTRIBUTING.md for agents, CLAUDE.md/AGENTS.md/GEMINI.md links to it) becomes
 #                    a real AGENTS.md; origin switches to HTTPS or SSH as set by GIT_HTTPS in .setup.conf.
 # File changes are left uncommitted for review. validate_project.sh lists what this would do.
 
@@ -28,9 +28,9 @@ agents_is_real() { [ -f AGENTS.md ] && [ ! -L AGENTS.md ]; }
 
 # Drop lines from .gitignore in place (a plain redirect keeps links intact)
 unignore_agent_files() {
-    grep -qxE '/?(AGENTS|CLAUDE)\.md' .gitignore 2>/dev/null || return 0
+    grep -qxE '/?(AGENTS|CLAUDE|GEMINI)\.md' .gitignore 2>/dev/null || return 0
     local rest
-    rest=$(grep -vxE '/?(AGENTS|CLAUDE)\.md' .gitignore || true)
+    rest=$(grep -vxE '/?(AGENTS|CLAUDE|GEMINI)\.md' .gitignore || true)
     if [ -n "$rest" ]; then printf '%s\n' "$rest" > .gitignore; else : > .gitignore; fi
     echo "✓ .gitignore no longer hides AGENTS.md"
 }
@@ -78,7 +78,7 @@ if ! agents_is_real && [ -f CONTRIBUTING.md ] && [ ! -L CONTRIBUTING.md ]; then
         echo "x Not migrated to AGENTS.md: $blocker. The old layout keeps working; run init_project.sh again afterwards."
         status=1
     else
-        for link in AGENTS.md CLAUDE.md; do
+        for link in AGENTS.md CLAUDE.md GEMINI.md; do
             is_link_to_contributing "$link" || continue
             rm -f "$link"
         done
@@ -96,7 +96,9 @@ fi
 
 if agents_is_real; then
     # Left behind when another machine did the migration and this one pulled it. Only ever removes links.
-    if is_link_to_contributing CLAUDE.md; then rm -f CLAUDE.md; echo "✓ Removed the leftover CLAUDE.md link"; fi
+    for link in CLAUDE.md GEMINI.md; do
+        if is_link_to_contributing "$link"; then rm -f "$link"; echo "✓ Removed the leftover $link link"; fi
+    done
     unignore_agent_files
     [ -e CONTRIBUTING.md ] || write_contributing
 elif [ ! -e CONTRIBUTING.md ] && [ ! -L AGENTS.md ]; then
