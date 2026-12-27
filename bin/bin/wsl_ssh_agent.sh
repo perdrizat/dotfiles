@@ -28,7 +28,6 @@ MIN_SSH_VERSION="8.4"                  # ssh-keygen -K (resident-key recovery) n
 SK_KEY_NAME="id_ed25519_sk"
 AGENT_SOCK="$HOME/.ssh/agent.sock"
 ENV_FILE="$HOME/.config/dotfiles/ssh_agent.env"
-WIN_PIPE="//./pipe/openssh-ssh-agent"
 # npiperelay: pinned release + sha256. Bump both to upgrade (checksums.txt is
 # published alongside each release).
 NPIPERELAY_VERSION="v0.1.0"

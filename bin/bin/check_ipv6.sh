@@ -88,7 +88,7 @@ is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
 
 # State shared across sections
 addrs=""
-pin_present=false; pin_blackholed=unknown
+pin_blackholed=unknown
 ping_available=false; v6_ping_ok=false
 v6_http_attempted=false; v6_http_ok=false
 
@@ -126,7 +126,6 @@ if have ip; then
 
     # Retired static pin: present? then TEST it rather than condemn it.
     if echo "$addrs" | grep -qw "$RETIRED_ADDR"; then
-        pin_present=true
         if have ping; then
             if ping -6 -c1 -W2 -I "$RETIRED_ADDR" "${PROBE_V6_DNS[0]}" >/dev/null 2>&1; then
                 pin_blackholed=false

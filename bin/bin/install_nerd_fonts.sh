@@ -27,7 +27,6 @@ set -e
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
-RED='\033[0;31m'
 NC='\033[0m'
 
 CASCADIA_URL="https://github.com/ryanoasis/nerd-fonts/releases/latest/download/CascadiaCode.zip"
@@ -46,7 +45,6 @@ if $IS_WSL; then
     WIN_APPDATA=$(cmd.exe /c "echo %APPDATA%" 2>/dev/null | tr -d '\r')
     WSL_APPDATA=$(wslpath -u "$WIN_APPDATA")
 
-    WIN_FONTS_DIR="$WSL_LOCALAPPDATA/Microsoft/Windows/Fonts"
     WT_SETTINGS="$WSL_LOCALAPPDATA/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json"
     VSCODE_SETTINGS="$WSL_APPDATA/Code/User/settings.json"
     REG_FONTS='HKCU\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts'
