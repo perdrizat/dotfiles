@@ -1,0 +1,30 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 6 * * 1" # Mondays: secret rules and runner images change without a commit
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04 # same as the WSL machines
+    timeout-minutes: 10
+    steps:
+      # Actions are pinned to a commit, because tags can be moved
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks scans the history
+          persist-credentials: false
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y shellcheck gitleaks jq stow age
+      - run: ./check.sh
+      # A new container, and the upgrade of a host with sudo from the version on main, at the same time
+      - run: |
+          ./verify.sh > fresh.txt 2>&1 & fresh=$!
+          SUDO=1 TOGGLES="SSH_YUBIKEY=true" ./verify.sh origin/main > upgrade.txt 2>&1 & upgrade=$!
+          rc=0; wait $fresh || rc=1; wait $upgrade || rc=1
+          cat fresh.txt upgrade.txt; exit $rc

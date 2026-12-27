@@ -7,14 +7,12 @@
   "model": "GPT-OSS 120B (Medium)",
   "permissions": {
     "allow": [
-      "command(agy)",
-      "command(antigravity)",
-      "command(antigravity-cli)",
       "command(base64)",
       "command(basename)",
       "command(break)",
       "command(cat)",
       "command(cd)",
+      "command(check_repos.sh)",
       "command(cmp)",
       "command(comm)",
       "command(cut)",
@@ -31,10 +29,18 @@
       "command(fgrep)",
       "command(file)",
       "command(find)",
-      "command(firefox)",
-      "command(firefox-esr)",
       "command(free)",
-      "command(gh)",
+      "command(gh issue list)",
+      "command(gh issue view)",
+      "command(gh pr checks)",
+      "command(gh pr diff)",
+      "command(gh pr list)",
+      "command(gh pr status)",
+      "command(gh pr view)",
+      "command(gh repo view)",
+      "command(gh run list)",
+      "command(gh run view)",
+      "command(git add)",
       "command(git blame)",
       "command(git branch --contains)",
       "command(git branch --list)",
@@ -48,7 +54,7 @@
       "command(git cat-file)",
       "command(git check-attr)",
       "command(git check-ignore)",
-      "command(git checkout)",
+      "command(git commit)",
       "command(git config --get)",
       "command(git config --get-all)",
       "command(git config --list)",
@@ -75,6 +81,7 @@
       "command(git stash list)",
       "command(git stash show)",
       "command(git status)",
+      "command(git switch)",
       "command(git tag --list)",
       "command(git tag -l)",
       "command(git tag -v)",
@@ -99,24 +106,17 @@
       "command(pnpm --version)",
       "command(pnpm audit)",
       "command(pnpm build)",
-      "command(pnpm build:shared)",
       "command(pnpm check)",
       "command(pnpm format)",
       "command(pnpm format:check)",
       "command(pnpm lint)",
       "command(pnpm outdated)",
-      "command(pnpm rebuild)",
       "command(pnpm typecheck)",
-      "command(pnpm update)",
       "command(pnpm verify)",
-      "command(pre_commit_check.sh)",
-      "command(ps)",
       "command(pwd)",
-      "command(python3 scripts/test_analyze_diag.py)",
       "command(read)",
       "command(readlink)",
       "command(realpath)",
-      "command(regex:pnpm chrome:smoke.*)",
       "command(regex:pnpm test.*)",
       "command(rg)",
       "command(sha1sum)",
@@ -139,7 +139,6 @@
       "command(whereis)",
       "command(which)",
       "command(whoami)",
-      "command(~/bin/check_changelog.sh)",
       "mcp(linear/get_issue)",
       "mcp(linear/get_workspace)",
       "mcp(linear/list_issue_statuses)",
@@ -147,10 +146,11 @@
       "mcp(linear/list_projects)",
       "mcp(linear/save_comment)",
       "mcp(linear/save_issue)",
-      "read_file(~/dotfiles/gemini/.gemini/config/skills)"
+      "read_file(~/dotfiles/skills)"
     ],
     "ask": [
-      "command(gh auth)"
+      "command(gh auth)",
+      "command(gh pr merge)"
     ],
     "deny": [
       "read_file(~/.aws)",
@@ -162,6 +162,7 @@
       "read_file(~/.gemini/oauth_creds.json)",
       "read_file(~/.gnupg)",
       "read_file(~/.netrc)",
+      "read_file(~/.pi/agent/auth.json)",
       "read_file(~/.ssh)"
     ]
   },
@@ -175,17 +176,6 @@
     "enabled": true
   },
   "toolPermission": "request-review",
-  "hooks": {
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash ~/bin/check_changelog.sh"
-          }
-        ]
-      }
-    ]
-  },
+  "hooks": {},
   "verbosity": "low"
 }

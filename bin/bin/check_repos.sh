@@ -1,119 +1,151 @@
 #!/bin/bash
-# check_repos.sh — Check all git repos under ~ for uncommitted code
+# check_repos.sh — Status of all git repos under ~, and the weekly housekeeping report
 
 set -uo pipefail
 
 show_help() {
-    cat << 'EOF'
+    cat << 'EOT'
 check_repos.sh — Report status of all git repos under ~
 
-Output format (one line per repo):
-  repo_path: clean
-  repo_path: 2M/1A/3?
-
-Status symbols (git native):
-  M = modified files
-  A = added files
-  D = deleted files
-  R = renamed files
-  C = copied files
-  U = unmerged files (conflicts)
-  ? = untracked files
-
-Examples:
-  /home/user/project: clean         (no uncommitted changes)
-  /home/user/website: 2M/1A/3?      (2 modified, 1 added, 3 untracked)
-  /home/user/dotfiles: 1M/2D        (1 modified, 2 deleted)
+  <repo>: clean                      no uncommitted changes
+  <repo>: 2M/1A/3?                   M modified, A added, D deleted, R renamed, C copied, U conflicts, ? untracked
+  … [https]                          transport of origin (GIT_HTTPS in ~/dotfiles/.setup.conf decides)
+  … ~ init_project.sh: <what>        run init_project.sh in that repo; other people's repos are never flagged
 
 Usage:
-  check_repos.sh              Show all repos (clean or with changes)
-  check_repos.sh -v|--verbose Show full git status output for each repo
-  check_repos.sh -h|--help    Show this help
-EOF
+  check_repos.sh              Show all repos
+  check_repos.sh -v           Show full git status output for each repo
+  check_repos.sh --fix-list   Print a command per repo that needs init_project.sh
+  check_repos.sh --weekly     Write the housekeeping report (runs by itself from .bash_extra)
+  check_repos.sh --due        One line if housekeeping is due, else nothing (Claude's SessionStart hook)
+  check_repos.sh --report     Show the report
+  check_repos.sh --done       Mark the report as dealt with
+  check_repos.sh -h           Show this help
+EOT
 }
 
-# Handle flags
-VERBOSE=false
-[[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && show_help && exit 0
-[[ "${1:-}" == "-v" || "${1:-}" == "--verbose" ]] && VERBOSE=true
+DOTFILES_DIR="$HOME/dotfiles"
+source "$DOTFILES_DIR/lib/repo.sh"
+load_git_protocols
 
-# Directories to skip
-skip_patterns=(
-    '.cache'
-    '.local'
-    '.config'
-    '.ssh'
-    '.gnupg'
-    '.nvm'
-    'node_modules'
-    '.pytest_cache'
-    '__pycache__'
-)
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
+REPORT="$STATE_DIR/housekeeping.txt"
 
-# Find all git repos, collect them for sorting
-repos=()
-while IFS= read -r gitdir; do
-    repo_path=$(dirname "$gitdir")
+find_repos() {
+    # Hidden folders hold caches, scratch clones and the agents' own repos, not projects
+    find "$HOME" -mindepth 1 \( -name node_modules -o -name __pycache__ -o -name '.*' ! -name .git \) -prune \
+        -o -name .git -type d -print -prune 2>/dev/null | sed 's|/\.git$||' | sort
+}
 
-    # Skip unwanted directories
-    skip=false
-    for pattern in "${skip_patterns[@]}"; do
-        [[ "$repo_path" == *"/$pattern"* ]] && skip=true && break
+needs_init() { (cd "$1" && bash "$DOTFILES_DIR/bin/bin/validate_project.sh" -q); }
+
+change_summary() {
+    local status="$1" kind n parts=()
+    for kind in M A D R C U; do
+        # porcelain format XY: X = staged, Y = unstaged
+        n=$(grep -cE "^$kind|^ $kind" <<<"$status")
+        [ "$n" -gt 0 ] && parts+=("$n$kind")
     done
-    $skip && continue
+    n=$(grep -cE '^\?\?' <<<"$status")
+    [ "$n" -gt 0 ] && parts+=("$n?")
+    (IFS=/; echo "${parts[*]}")
+}
 
-    repos+=("$repo_path")
-done < <(find ~ -name .git -type d 2>/dev/null)
-
-# Sort repos alphabetically
-mapfile -t repos < <(printf '%s\n' "${repos[@]}" | sort)
-
-# Process each repo
-for repo_path in "${repos[@]}"; do
-    # Get repo name (basename of path)
-    repo_name=$(basename "$repo_path")
-
-    # Get status and count changes
-    status=$(git -C "$repo_path" status --porcelain 2>/dev/null)
-
-    if [ -z "$status" ]; then
-        # Clean repo - no uncommitted changes
+show_repos() {
+    local repo status line todo url
+    while IFS= read -r repo; do
         if $VERBOSE; then
-            printf "\033[1m# git -C %s status\033[0m\n" "$repo_path"
-            git -C "$repo_path" status
+            printf '\033[1m# git -C %s status\033[0m\n' "$repo"
+            git -C "$repo" status
             echo ""
-        else
-            echo "$repo_name: clean"
+            continue
         fi
-    else
-        # Count changes by type (git porcelain format: XY where X=staged, Y=unstaged)
-        # Anchored patterns: ^X = staged, ^ X = unstaged (space in first position, status in second)
-        M=$(echo "$status" | grep -cE '^M|^ M' || true)
-        A=$(echo "$status" | grep -cE '^A|^ A' || true)
-        D=$(echo "$status" | grep -cE '^D|^ D' || true)
-        R=$(echo "$status" | grep -cE '^R|^ R' || true)
-        C=$(echo "$status" | grep -cE '^C|^ C' || true)
-        U=$(echo "$status" | grep -cE '^U|^ U' || true)
-        untracked=$(echo "$status" | grep -cE '^\?\?' || true)
+        status=$(git -C "$repo" status --porcelain 2>/dev/null)
+        if [ -z "$status" ]; then line="$(basename "$repo"): clean"
+        else line=$(printf '\033[1m%s: %s\033[0m' "$(basename "$repo")" "$(change_summary "$status")"); fi
+        url=$(repo_url "$repo")
+        case "$url" in
+            "") line+=" [no remote]" ;;
+            https://*) line+=" [https]" ;;
+            *) line+=" [ssh]" ;;
+        esac
+        todo=$(needs_init "$repo") || true
+        [ -n "$todo" ] && line+=$(printf ' \033[1;33m~ init_project.sh:\033[0m %s' "$todo")
+        printf '%s\n' "$line"
+    done < <(find_repos)
+}
 
-        # Build summary line (git status symbols)
-        parts=()
-        [ "$M" -gt 0 ] && parts+=("${M}M")
-        [ "$A" -gt 0 ] && parts+=("${A}A")
-        [ "$D" -gt 0 ] && parts+=("${D}D")
-        [ "$R" -gt 0 ] && parts+=("${R}R")
-        [ "$C" -gt 0 ] && parts+=("${C}C")
-        [ "$U" -gt 0 ] && parts+=("${U}U")
-        [ "$untracked" -gt 0 ] && parts+=("${untracked}?")
+fix_list() {
+    local repo
+    while IFS= read -r repo; do
+        [ -n "$(needs_init "$repo")" ] && printf '( cd "%s" && init_project.sh )\n' "$repo"
+    done < <(find_repos)
+}
 
-        summary=$(IFS=/ ; echo "${parts[*]}")
+# Report only, no LLM, no changes. Everything here needs a decision; /housekeeping helps with it.
+weekly_report() {
+    local repo name out default merged gone n f
+    while IFS= read -r repo; do
+        repo_is_own "$repo" || continue
+        name=$(basename "$repo")
+        out=$(needs_init "$repo"); [ -n "$out" ] && echo "$name: init_project.sh would: $out"
 
-        if $VERBOSE; then
-            printf "\033[1m# git -C %s status\033[0m\n" "$repo_path"
-            git -C "$repo_path" status
-            echo ""
-        else
-            printf "\033[1m%s: %s\033[0m\n" "$repo_name" "$summary"
+        default=$(repo_default_branch "$repo")
+        # The checked-out branch (marked *) may simply have no commits yet
+        merged=$(git -C "$repo" for-each-ref --merged "$default" --format='%(HEAD)%(refname:short)' refs/heads 2>/dev/null \
+            | grep -vE '^\*' | tr -d ' ' | grep -vxE "$default|main|master|production" | tr '\n' ' ')
+        [ -n "$merged" ] && echo "$name: merged branches: $merged"
+        gone=$(git -C "$repo" worktree list --porcelain 2>/dev/null | grep -c '^worktree ')
+        [ "$gone" -gt 1 ] && echo "$name: $((gone - 1)) extra worktree(s)"
+
+        # Full history, private repos too: a repo can become public later
+        if command -v gitleaks >/dev/null 2>&1; then
+            gitleaks detect --source "$repo" --no-banner --redact --log-level=fatal >/dev/null 2>&1
+            [ $? -eq 1 ] && echo "$name: gitleaks finds possible secrets in the history (cd there, run: gitleaks detect -v --redact)"
         fi
-    fi
-done
+
+        grep -qE '^[[:space:]]*minimumReleaseAgeExclude' "$repo/pnpm-workspace.yaml" 2>/dev/null \
+            && echo "$name: has release cooldown exemptions — remove those older than 7 days"
+        n=$(wc -l 2>/dev/null < "$repo/AGENTS.md") && [ "$n" -gt 200 ] && echo "$name: AGENTS.md has $n lines — trim it"
+
+        f="$repo/.claude/settings.local.json"
+        n=$(jq '[.permissions.allow[]?] | length' "$f" 2>/dev/null)
+        [ "${n:-0}" -gt 0 ] && echo "$name: $n local approvals to review for sharing"
+    done < <(find_repos)
+
+    command -v gitleaks >/dev/null 2>&1 || echo "gitleaks is missing: histories were NOT scanned for secrets"
+    [ -s "$STATE_DIR/local-permissions.jsonl" ] && echo "permissions replaced by setup.sh to review for sharing"
+    # Notes Claude made since the last housekeeping
+    n=$(find "$HOME/.claude/projects" -path '*/memory/*.md' ! -name MEMORY.md -newer "$STATE_DIR/housekeeping.done" 2>/dev/null | wc -l)
+    [ -e "$STATE_DIR/housekeeping.done" ] || n=$(find "$HOME/.claude/projects" -path '*/memory/*.md' ! -name MEMORY.md 2>/dev/null | wc -l)
+    [ "$n" -gt 0 ] && echo "$n new or changed memory notes to review for sharing"
+    return 0
+}
+
+weekly() {
+    mkdir -p "$STATE_DIR"
+    exec 9>"$STATE_DIR/housekeeping.lock"
+    flock -n 9 || return 0  # another shell is already at it
+    local text
+    text=$(weekly_report)
+    printf '%s' "${text:+$text$'\n'}" > "$REPORT"
+}
+
+due() {
+    [ -s "$REPORT" ] || return 0
+    [ "$STATE_DIR/housekeeping.done" -nt "$REPORT" ] && return 0
+    echo "Housekeeping: $(wc -l < "$REPORT") item(s) are due. Mention this to the user once and offer /housekeeping; don't start it unasked."
+}
+
+VERBOSE=false
+case "${1:-}" in
+    "")           show_repos ;;
+    -v|--verbose) VERBOSE=true; show_repos ;;
+    --fix-list)   fix_list ;;
+    --weekly)     weekly ;;
+    --due)        due ;;
+    --report)     cat "$REPORT" 2>/dev/null ;;
+    --done)       mkdir -p "$STATE_DIR"; touch "$STATE_DIR/housekeeping.done" ;;
+    -h|--help)    show_help ;;
+    *)            show_help; exit 2 ;;
+esac

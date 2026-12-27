@@ -1,10 +1,12 @@
 # Changelog
 
+> **Frozen on 2026-12-27.** Later changes are in the commit messages: `git log`.
+
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [2026-12-27]
 
 ### Added
 

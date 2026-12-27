@@ -1,0 +1,2 @@
+# Sourced files with computed paths; simple ls|grep in the font installer
+disable=SC1090,SC2010

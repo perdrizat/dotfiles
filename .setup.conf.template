@@ -24,6 +24,16 @@ PI_PACKAGES="npm:pi-venice" # Pi packages installed when INSTALL_PI=true (space-
 SSH_YUBIKEY=true        # WSL: relay Windows ssh-agent (YubiKey ed25519-sk) into WSL via socat+npiperelay
 SSH_LOCAL=false          # decrypt the age-encrypted SSH private key to ~/.ssh/id_ed25519 (opt-in; most machines use the YubiKey relay or need no local key)
 
+# Git transport for project repos on this machine:
+#   true  = HTTPS with the gh token: agents can push branches
+#   false = SSH: only you can push (YubiKey touch)
+# Always HTTPS without an SSH key. dotfiles itself always uses SSH where there is a key.
+# Switch a repo with init_project.sh; check_repos.sh shows which ones need it.
+GIT_HTTPS=true
+
+# Claude's Bash sandbox. Only used on hosts with sudo (WSL, VMs); a container is its own sandbox
+CLAUDE_SANDBOX=true
+
 # Additional apt packages (space-separated)
 # semi-frequently: jhead
 MORE_APT_PACKAGES=""
