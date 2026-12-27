@@ -134,7 +134,7 @@ claude_sandbox() {
         enabled: true,
         allowUnsandboxedCommands: false,
         network: {allowedDomains: ["github.com", "*.github.com", "*.githubusercontent.com", "registry.npmjs.org"]},
-        filesystem: {allowWrite: ["~/.cache", "~/.npm", "~/.local/share/pnpm"], denyRead: $ARGS.positional},
+        filesystem: {allowWrite: ["~/.cache", "~/.npm", "~/.local/share/pnpm", "~/.local/state/dotfiles"], denyRead: $ARGS.positional},
         credentials: {files: (["~/.netrc", "~/.pi/agent/auth.json", "~/.gemini/oauth_creds.json",
             "~/.gemini/antigravity-cli/antigravity-oauth-token", "~/.gemini/config/mcp_config.json"] | map({path: ., mode: "deny"}))}
     }' --args ${drives[@]+"${drives[@]}"}
@@ -332,6 +332,7 @@ fi
 
 # Claude settings: a local copy, not a stow link, because Claude writes to it
 if [[ "$INSTALL_CLAUDE" == true ]]; then
+    mkdir -p ~/.local/state/dotfiles  # writable in the sandbox, for check_repos.sh --done and --share
     deploy_settings "$CLAUDE_SETTINGS" "$(claude_settings_target)" claude
 fi
 
