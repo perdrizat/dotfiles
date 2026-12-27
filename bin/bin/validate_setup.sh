@@ -932,9 +932,9 @@ if [[ "$INSTALL_CLAUDE" == true ]]; then
             print_row "Claude Code CLI" "${YELLOW}~ Too old${NC}" "$claude_ver can't read AGENTS.md, needs 2.1.277"
             missing_items+=("claude-update")
         fi
-        # Prove that the sandbox can start. Claude runs commands unsandboxed when it can't.
+        # Prove that the sandbox can start. When it can't, Claude runs commands unsandboxed or not at all.
         if $CAN_SUDO && [[ "$CLAUDE_SANDBOX" == true ]]; then
-            if bwrap_err=$(bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user --unshare-pid --unshare-net true 2>&1); then
+            if bwrap_err=$(claude_sandbox_starts 2>&1); then
                 print_row "Claude sandbox" "${GREEN}✓ Starts${NC}" ""
             else
                 print_row "Claude sandbox" "${RED}x Doesn't start${NC}" "${bwrap_err:0:80}"
@@ -1087,7 +1087,9 @@ for item in "${manual_items[@]+${manual_items[@]}}"; do
             echo "  claude update"
             ;;
         claude-sandbox)
-            printf "\n  ${CYAN}# Claude's sandbox can't start. On Ubuntu this is usually AppArmor:${NC}\n"
+            printf "\n  ${CYAN}# Claude's sandbox can't start. On Ubuntu this is usually AppArmor, and setup.sh adds a profile for it.${NC}\n"
+            echo "  ( cd ~/dotfiles && bash setup.sh )"
+            echo "  # If that doesn't help:"
             echo "  # https://code.claude.com/docs/en/sandbox-troubleshooting#apparmor-restriction-stops-bubblewrap"
             echo "  # To do without it: CLAUDE_SANDBOX=false in ~/dotfiles/.setup.conf, then run setup.sh"
             ;;

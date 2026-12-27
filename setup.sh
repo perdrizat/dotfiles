@@ -140,6 +140,11 @@ claude_sandbox() {
     }' --args ${drives[@]+"${drives[@]}"}
 }
 
+# Claude's sandbox creates a second user namespace inside bubblewrap's, so bubblewrap starting isn't enough
+claude_sandbox_starts() {
+    bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user --unshare-pid --unshare-net unshare -Ur true
+}
+
 claude_settings_target() {
     jq -n --argjson l "$(local_or_empty "$CLAUDE_SETTINGS")" --argjson sandbox "$(claude_sandbox)" --slurpfile t "$CLAUDE_TEMPLATE" '
         $t[0] as $t | $l + $t
@@ -428,6 +433,24 @@ if ! dpkg -s "${apt_install[@]}" >/dev/null 2>&1; then
     else
         for _pkg in "${apt_install[@]}"; do dpkg -s "$_pkg" >/dev/null 2>&1 || _no_sudo_skipped+=("$_pkg"); done
     fi
+fi
+
+# --- AppArmor: let bubblewrap build Claude's sandbox ---
+# Ubuntu restricts user namespaces, and its stock bwrap profile blocks the nested one (native VMs; WSL isn't affected).
+# Replace it with the profile from Claude's docs, for bwrap only: https://code.claude.com/docs/en/sandbox-troubleshooting
+if $CAN_SUDO && [[ "$INSTALL_CLAUDE" == true && "$CLAUDE_SANDBOX" == true ]] && command -v bwrap >/dev/null 2>&1 \
+    && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] \
+    && [ ! -e /etc/apparmor.d/bwrap ] && ! claude_sandbox_starts >/dev/null 2>&1; then
+    echo "Adding an AppArmor profile that lets bubblewrap start Claude's sandbox"
+    if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then
+        sudo mkdir -p /etc/apparmor.d/disable
+        sudo ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
+        sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict 2>/dev/null  # fails if it wasn't loaded
+    fi
+    printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' '' 'profile bwrap /usr/bin/bwrap flags=(unconfined) {' \
+        '  userns,' '  include if exists <local/bwrap>' '}' | sudo tee /etc/apparmor.d/bwrap > /dev/null
+    sudo apparmor_parser -r /etc/apparmor.d/bwrap
+    claude_sandbox_starts >/dev/null 2>&1 || echo "WARNING: Claude's sandbox still doesn't start, see validate_setup.sh"
 fi
 
 # Apt-repo tools below: without sudo, note what's missing instead of installing it
