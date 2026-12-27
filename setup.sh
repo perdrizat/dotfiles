@@ -9,7 +9,7 @@ DOTFILES_DIR="$HOME/dotfiles"
 # --- Shared variables (also used by validate_setup.sh) ---
 PREREQS=(git curl stow age unzip)
 APT_PACKAGES=(build-essential jq tmux shellcheck gitleaks)
-STOW_SKIP=(.git agents claude pi)
+STOW_SKIP=(.git agents claude pi lib git-hooks skills)
 DOTFILES_SSH_REMOTE="git@github.com:perdrizat/dotfiles.git"
 DOTFILES_HTTPS_REMOTE="https://github.com/perdrizat/dotfiles.git"
 # Can this run install system packages? Probe the capability, not the environment: a devbox
@@ -17,17 +17,11 @@ DOTFILES_HTTPS_REMOTE="https://github.com/perdrizat/dotfiles.git"
 # one that asks for a password — so `sudo -n true` would be wrong. Without sudo every apt/system
 # step is skipped with a notice (the image provides those packages); everything else runs as usual.
 CAN_SUDO=false; command -v sudo >/dev/null 2>&1 && CAN_SUDO=true
+# Claude's Bash sandbox needs these (CLAUDE_SANDBOX below). A container is its own sandbox.
+$CAN_SUDO && APT_PACKAGES+=(bubblewrap socat)
 # In rootless devbox containers (CAN_SUDO=false), the container itself is the OS sandbox:
 # auto-approve tools there (`always-proceed`), while interactive hosts keep `request-review`.
 AGY_TOOL_PERMISSION="request-review"; $CAN_SUDO || AGY_TOOL_PERMISSION="always-proceed"
-# jq helpers for Antigravity path rules (needs --arg home "$HOME"). agy documents only absolute
-# paths for read_file()/write_file() (no `~`, no globs) and silently ignores rules it can't match,
-# so the template stores them portably as `~/…`: `expand` makes them absolute in a deployed copy,
-# `collapse` maps an absolute path under $home back to `~/` so both sides compare in portable form.
-JQ_PATH_DEFS='def pr: ([capture("^(?<a>read_file|write_file)\\((?<p>.*)\\)$")][0]);
-  def collapse: pr as $m | if $m and ($m.p | startswith($home + "/")) then "\($m.a)(~/\($m.p | ltrimstr($home + "/")))" else . end;
-  def expand: pr as $m | if $m and ($m.p | startswith("~/")) then "\($m.a)(\($home)/\($m.p | ltrimstr("~/")))" else . end;'
-
 # Install the setup prerequisites if missing (apt update only in -update mode)
 _missing_prereqs=()
 for _cmd in "${PREREQS[@]}"; do command -v "$_cmd" >/dev/null 2>&1 || _missing_prereqs+=("$_cmd"); done
@@ -46,7 +40,7 @@ if [ ! -d "$DOTFILES_DIR" ]; then
     cp "$DOTFILES_DIR/.setup.conf.template" "$DOTFILES_DIR/.setup.conf"
     echo "Customize $DOTFILES_DIR/.setup.conf, then run: bash ~/dotfiles/setup.sh"
 fi
-cd "$DOTFILES_DIR"
+cd "$DOTFILES_DIR" || exit 1
 
 # --- Prepare machine-specific config ---
 # Path is overridable via DOTFILES_CONFIG so tests can drive toggles from a temp config.
@@ -92,8 +86,9 @@ fi
 INSTALL_RUST=false; INSTALL_NODE=false; INSTALL_ICP=false; INSTALL_PYTHON=false
 INSTALL_DOCKER=false; INSTALL_FF=false; INSTALL_FF_ESR=false; INSTALL_CHROME=false; INSTALL_CLAUDE=false; INSTALL_ANTIGRAVITY=false
 INSTALL_PI=false; PI_PACKAGES="npm:pi-venice"
-SSH_LOCAL=false; SSH_YUBIKEY=false
+SSH_LOCAL=false; SSH_YUBIKEY=false; GIT_HTTPS=true; CLAUDE_SANDBOX=true
 MORE_APT_PACKAGES=""
+# shellcheck source=/dev/null
 source "$CONFIG_FILE"
 
 # When Antigravity is disabled, skip its stow package (agy skills + settings template) so
@@ -101,82 +96,92 @@ source "$CONFIG_FILE"
 # (so the toggle is known) and before the return below (so validate_setup.sh sees it too).
 [[ "$INSTALL_ANTIGRAVITY" != true ]] && STOW_SKIP+=(gemini)
 
-# git transport: SSH only where a key exists (YubiKey relay or a decrypted local key), HTTPS
-# with gh's token credential everywhere else — devbox containers included. Drives the dotfiles
-# remote and gh's git_protocol; a machine without SSH also gets no ~/.ssh (ssh package skipped).
-if [[ "$SSH_YUBIKEY" == true || "$SSH_LOCAL" == true ]]; then
-    GIT_PROTOCOL=ssh; DOTFILES_REMOTE="$DOTFILES_SSH_REMOTE"
+# git transport for dotfiles, and for the project repos (GIT_HTTPS): rules and reasons in lib/repo.sh.
+# A machine without an SSH key also gets no ~/.ssh (ssh package skipped).
+source "$DOTFILES_DIR/lib/repo.sh"
+set_git_protocols
+if [[ "$DOTFILES_PROTOCOL" == ssh ]]; then
+    DOTFILES_REMOTE="$DOTFILES_SSH_REMOTE"
 else
-    GIT_PROTOCOL=https; DOTFILES_REMOTE="$DOTFILES_HTTPS_REMOTE"
+    DOTFILES_REMOTE="$DOTFILES_HTTPS_REMOTE"
     STOW_SKIP+=(ssh)
 fi
 
-# Settings merges: every sync below is "merge src into dest via a jq program". The helper
-# computes the merge, then writes ONLY when the result differs from dest as JSON (jq ==
-# ignores formatting/key order) — a reported merge always means a real change. Writes in
-# place via redirect, never mv/tmp-file: dest keeps its inode (hardlinks/symlinks survive).
-merge_settings() {  # $1=dest $2=src $3=jq program (.[0]=dest, .[1]=src, $retired=RETIRED_ALLOWS, $retired_tmpl=retired obj, $home=$HOME) $4=message [$5=retired_tmpl json]
-    local _merged _retired_tmpl="${5:-{\}}"
-    _merged=$(jq -s --argjson retired "$RETIRED_ALLOWS" --argjson retired_tmpl "$_retired_tmpl" --arg home "$HOME" "$3" "$1" "$2") || return 1
-    if ! jq -e --argjson m "$_merged" '. == $m' "$1" >/dev/null; then
-        printf '%s\n' "$_merged" > "$1" && echo "$4"
-    fi
+# --- Agent settings ---
+# The templates own the permission lists, hooks and policy keys: they replace the local ones, so a rule
+# removed here disappears everywhere. All other local keys stay, and so does the chosen model.
+# Rules worth sharing come back through /housekeeping, which reviews them; nothing is copied into this
+# public repo by itself. The two functions print what the local file should contain; setup.sh writes it,
+# validate_setup.sh compares.
+CLAUDE_SETTINGS="$HOME/.claude/settings.json"
+CLAUDE_TEMPLATE="$DOTFILES_DIR/claude/.claude/settings.json"
+AGY_SETTINGS="$HOME/.gemini/antigravity-cli/settings.json"
+AGY_TEMPLATE="$DOTFILES_DIR/gemini/.gemini/antigravity-cli/settings.json"
+
+local_or_empty() { if [ -s "$1" ]; then cat "$1"; else echo '{}'; fi; }
+
+# Claude's Bash sandbox, only on hosts: writes stay in the project and package caches, Windows drives and
+# the remaining agent credentials are hidden, and nothing is retried unsandboxed (run it yourself with `! cmd`).
+# gh's token stays readable, because gh and git push need it. In containers the key isn't touched.
+claude_sandbox() {
+    $CAN_SUDO || { echo null; return; }
+    [[ "$CLAUDE_SANDBOX" == true ]] || { echo '{"enabled": false}'; return; }
+    local drives=() d
+    for d in /mnt/?; do [ -d "$d" ] && drives+=("$d"); done
+    jq -n '{
+        enabled: true,
+        allowUnsandboxedCommands: false,
+        network: {allowedDomains: ["github.com", "*.github.com", "*.githubusercontent.com", "registry.npmjs.org"]},
+        filesystem: {allowWrite: ["~/.cache", "~/.npm", "~/.local/share/pnpm"], denyRead: $ARGS.positional},
+        credentials: {files: (["~/.netrc", "~/.pi/agent/auth.json", "~/.gemini/oauth_creds.json",
+            "~/.gemini/antigravity-cli/antigravity-oauth-token", "~/.gemini/config/mcp_config.json"] | map({path: ., mode: "deny"}))}
+    }' --args ${drives[@]+"${drives[@]}"}
 }
-# Permission entries present in git history of $1 (a repo template) that are absent from its
-# current copy, grouped by key (allow/deny/ask) in portable ~/ form. Subtracted from both
-# forward and reverse syncs so entries retired or replaced on another machine are pruned
-# locally rather than resurrected into the repo template by reverse-sync.
-retired_permissions() {
-    local template="$1"
-    local rel="${template#"$DOTFILES_DIR"/}"
-    local revs rev
-    revs=$(git -C "$DOTFILES_DIR" rev-list HEAD -- "$rel" 2>/dev/null) || { echo '{}'; return 0; }
-    [ -n "$revs" ] || { echo '{}'; return 0; }
-    {
-        jq -c '.permissions // {}' "$template" 2>/dev/null || echo '{}'
-        while IFS= read -r rev; do
-            [ -n "$rev" ] || continue
-            git -C "$DOTFILES_DIR" show "$rev:$rel" 2>/dev/null | jq -c '.permissions // empty' 2>/dev/null || true
-        done <<< "$revs"
-    } | jq -s --arg home "$HOME" "$JQ_PATH_DEFS"'
-        (.[0]) as $now
-        | (.[1:]) as $hist
-        | ["allow","deny","ask"]
-        | map(. as $k | {
-            ($k): ((([$hist[] | .[$k][]?] | map(collapse) | unique) - (($now[$k] // []) | map(collapse))))
-          })
-        | add // {}
-    ' 2>/dev/null || echo '{}'
+
+claude_settings_target() {
+    jq -n --argjson l "$(local_or_empty "$CLAUDE_SETTINGS")" --argjson sandbox "$(claude_sandbox)" --slurpfile t "$CLAUDE_TEMPLATE" '
+        $t[0] as $t | $l + $t
+        | .env = (($l.env // {}) + $t.env)
+        | if $l.model then .model = $l.model else . end
+        | if $sandbox then .sandbox = $sandbox else . end'
 }
-# Static safety net for allows that must never be (re)granted even before/outside git history
-# (e.g. shallow clones or rules never committed to a template). `ps` bypasses Claude's own
-# env-printing guard (`ps auxe`), and `printenv` dumps every secret in the environment.
-RETIRED_ALLOWS='["Bash(printenv:*)","Bash(ps:*)","command(printenv)","read_file(.env)"]'
-# Union of the permission lists (dest ⊇ src) minus RETIRED_ALLOWS, retired template history
-# ($retired_tmpl), and any literal `command(...)` already matched by a `command(regex:...)` in
-# the same list — all other dest keys untouched. `allow` is always unioned; `deny`/`ask` only
-# when either side defines them, so a template without them never gains empty arrays. Path rules
-# are compared (and produced) in portable `~/` form; deploying into a local file expands them.
-ALLOWS_UNION='( . as $in
-  | '"$JQ_PATH_DEFS"'
-    def cmd_body: ([capture("^command\\((?<b>.*)\\)$")][0].b // null);
-    def drop_regex_covered:
-      . as $arr
-      | [$arr[] | cmd_body | select(. != null and startswith("regex:")) | ltrimstr("regex:")] as $pats
-      | if ($pats | length) == 0 then $arr
-        else [$arr[] | select(
-          (cmd_body as $b
-            | ($b != null) and (($b | startswith("regex:")) | not)
-              and any($pats[]; . as $p | (try ($b | test("^(?:" + $p + ")$")) catch false))
-          ) | not
-        )]
-        end;
-    def u($k): ((((($in[0].permissions[$k] // []) + ($in[1].permissions[$k] // [])) | map(collapse) | unique) - $retired - ($retired_tmpl[$k] // [])) | drop_regex_covered);
-    $in[0] * {permissions: ({allow: u("allow")}
-      + (["deny","ask"] | map(select($in[0].permissions[.] != null or $in[1].permissions[.] != null) | {(.): u(.)}) | add // {}))} )'
-# Same union, then expand `~/` path rules to absolute for a deployed (local) agy settings file
-ALLOWS_UNION_LOCAL='( '"$ALLOWS_UNION"'
-  | '"$JQ_PATH_DEFS"' .permissions |= with_entries(.value |= map(expand)) )'
+
+# agy wants absolute paths in its file rules; the template stores them as ~/…
+agy_settings_target() {
+    jq -n --argjson l "$(local_or_empty "$AGY_SETTINGS")" --slurpfile t "$AGY_TEMPLATE" --arg home "$HOME" --arg tp "$AGY_TOOL_PERMISSION" '
+        ($t[0] | .toolPermission = $tp
+               | .permissions |= map_values(map(sub("^(?<a>(read|write)_file)\\(~/"; "\(.a)(\($home)/")))) as $t
+        | if $l == {} then $t
+          else $l + ($t | {permissions, statusLine, hooks, title, enableTerminalSandbox, agentMode, allowNonWorkspaceAccess, toolPermission})
+          end'
+}
+
+same_json() { jq -e -n --argjson a "$1" --argjson b "$2" '$a == $b' >/dev/null 2>&1; }
+
+# Write $2 (JSON) to $1 if it differs, in place so links survive. Permission rules that this drops are
+# first noted in the state dir, where /housekeeping reads them.
+deploy_settings() {  # $1=file $2=wanted json $3=agent name
+    local current dropped state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
+    [ -n "$2" ] || { echo "WARNING: could not compute the $3 settings — left as they are"; return 1; }
+    current=$(local_or_empty "$1")
+    same_json "$current" "$2" && return 0
+    dropped=$(jq -c -n --argjson l "$current" --argjson w "$2" --arg agent "$3" --arg date "$(date +%F)" '
+        [($l.permissions // {}) | to_entries[] | select(.value | type == "array") | .key as $k
+            | {($k): (.value - ($w.permissions[$k] // []))} | select(.[$k] != [])] | add // empty
+        | {date: $date, agent: $agent, dropped: .}')
+    if [ -n "$dropped" ]; then mkdir -p "$state"; printf '%s\n' "$dropped" >> "$state/local-permissions.jsonl"; fi
+    mkdir -p "$(dirname "$1")"
+    printf '%s\n' "$2" > "$1"
+    echo "Updated the $3 settings from the template"
+}
+
+# For files where only some keys are ours: run a jq program over dest (.[0]) and template (.[1]),
+# and write only when the result differs, in place.
+merge_settings() {  # $1=dest $2=src $3=jq program $4=message
+    local merged
+    merged=$(jq -s "$3" "$1" "$2") || return 1
+    same_json "$(cat "$1")" "$merged" || { printf '%s\n' "$merged" > "$1" && echo "$4"; }
+}
 
 # When sourced by validate_setup.sh, stop here
 [[ "${BASH_SOURCE[0]}" != "$0" ]] && return 0
@@ -277,46 +282,46 @@ for pkg_dir in "$DOTFILES_DIR"/*/; do
     stow --adopt "$pkg"
 done
 
+# Remove links to files that no longer exist in this repo (stow doesn't). Only dangling links into the
+# repo, never real files. Covers renamed and deleted scripts, config and skills.
+for _link in ~/bin/* ~/.gemini/config/* ~/.gemini/config/skills/* ~/.claude/skills/* ~/.agents/skills/*; do
+    if [ -L "$_link" ] && [ ! -e "$_link" ] && [[ "$(readlink -m "$_link")" == "$DOTFILES_DIR"/* ]]; then
+        rm -f "$_link" && echo "Removed the leftover link $_link"
+    fi
+done
+
+# Skills shared by all agents: Claude reads ~/.claude/skills, the others ~/.agents/skills. One link per
+# skill, so skills from elsewhere can live next to them.
+mkdir -p ~/.claude/skills ~/.agents/skills
+for _skill in "$DOTFILES_DIR"/skills/*/; do
+    [ -f "$_skill/SKILL.md" ] || continue
+    _skill="${_skill%/}"
+    for _dir in ~/.claude/skills ~/.agents/skills; do
+        _link="$_dir/$(basename "$_skill")"
+        if [ -e "$_link" ] && [ ! -L "$_link" ]; then echo "WARNING: $_link is not ours — skill not linked"
+        else ln -sfn "$_skill" "$_link"; fi
+    done
+done
+
 # Ensure ~/bin scripts are executable
 chmod +x "$HOME"/bin/*.sh 2>/dev/null || true
 
 # gh config: deployed as a local file, not stowed (gh/.stow-local-ignore) — git_protocol differs
-# per machine (GIT_PROTOCOL above) and gh rewrites the file itself, so a stowed link would write
+# per machine (PROJECT_PROTOCOL, see lib/repo.sh) and gh rewrites the file itself, so a stowed link would write
 # machine state into the repo. Unfold a link left by the old stowed layout, seed from the template,
 # then pin git_protocol. Rewritten in memory and written back via redirect (keeps the inode).
 GH_CONFIG="$HOME/.config/gh/config.yml"
 [ -L "$GH_CONFIG" ] && rm -f "$GH_CONFIG" && echo "Unfolded ~/.config/gh/config.yml (was a stow symlink into the repo)"
 [ -f "$GH_CONFIG" ] || cp "$DOTFILES_DIR/gh/.config/gh/config.yml" "$GH_CONFIG"
-if ! grep -qx "git_protocol: $GIT_PROTOCOL" "$GH_CONFIG"; then
+if ! grep -qx "git_protocol: $PROJECT_PROTOCOL" "$GH_CONFIG"; then
     _gh_conf=$(grep -v '^git_protocol:' "$GH_CONFIG")
-    printf '%s\ngit_protocol: %s\n' "$_gh_conf" "$GIT_PROTOCOL" > "$GH_CONFIG"
-    echo "Set gh git_protocol: $GIT_PROTOCOL"
+    printf '%s\ngit_protocol: %s\n' "$_gh_conf" "$PROJECT_PROTOCOL" > "$GH_CONFIG"
+    echo "Set gh git_protocol: $PROJECT_PROTOCOL"
 fi
 
-# Deploy Claude settings.json from template (not via stow to allow local customization),
-# then keep forward-merging template allows so allows committed on other machines propagate.
-# Only when Claude is enabled — a disabled machine gets no settings.json provisioned (the
-# always-on ~/.claude/CLAUDE.md global-instructions symlink below is a separate concern).
+# Claude settings: a local copy, not a stow link, because Claude writes to it
 if [[ "$INSTALL_CLAUDE" == true ]]; then
-    CLAUDE_SETTINGS="$HOME/.claude/settings.json"
-    CLAUDE_TEMPLATE="$DOTFILES_DIR/claude/.claude/settings.json"
-    if [ ! -f "$CLAUDE_SETTINGS" ]; then
-        cp "$CLAUDE_TEMPLATE" "$CLAUDE_SETTINGS"
-        echo "Deployed settings.json template to ~/.claude/settings.json"
-    else
-        # Allows union + enforce policy keys the template pins (only when present, so a missing
-        # template key never injects null). `model` is deliberately excluded — it stays locally
-        # customizable; every other key here is a policy we want consistent across machines.
-        # `attribution` governs commit/PR attribution: .commitTrailers kills Co-Authored-By and
-        # .sessionUrl kills the Claude-Session trailer + PR-body link — two independent gates, so
-        # the deprecated includeCoAuthoredBy (kept for older Claude Code builds on other boxes)
-        # silences only the former. jq's `*` merges the object recursively, template keys winning.
-        CLAUDE_RETIRED=$(retired_permissions "$CLAUDE_TEMPLATE")
-        merge_settings "$CLAUDE_SETTINGS" "$CLAUDE_TEMPLATE" \
-            "$ALLOWS_UNION * (.[1] | {includeCoAuthoredBy, attribution, awaySummaryEnabled, spinnerTipsEnabled, feedbackSurveyRate} | with_entries(select(.value != null)))" \
-            "Merged template allows + policy keys into ~/.claude/settings.json" \
-            "$CLAUDE_RETIRED"
-    fi
+    deploy_settings "$CLAUDE_SETTINGS" "$(claude_settings_target)" claude
 fi
 
 # Global LLM instructions — single source of truth symlinked into each agent's config dir
@@ -330,13 +335,9 @@ ln -sf "$GLOBAL_INSTRUCTIONS" ~/.gemini/GEMINI.md
 # the symlink is created even where pi isn't installed, so it's ready when the toggle flips)
 ln -sf "$GLOBAL_INSTRUCTIONS" ~/.pi/agent/AGENTS.md
 
-# Project-level agent symlinks at the dotfiles repo root (per validate_project.sh contract).
-# Created only when absent so we never replace a user's customization.
-for _agent in CLAUDE.md AGENTS.md; do
-    if [ ! -e "$DOTFILES_DIR/$_agent" ] && [ ! -L "$DOTFILES_DIR/$_agent" ]; then
-        ln -s CONTRIBUTING.md "$DOTFILES_DIR/$_agent"
-    fi
-done
+# This repo's own agent files. Other repos are never touched from here: check_repos.sh lists the ones
+# that need init_project.sh, and you run it there.
+(cd "$DOTFILES_DIR" && bash "$DOTFILES_DIR/bin/bin/init_project.sh") || true
 
 # Remove retired symlinks from earlier layouts (idempotent; only ever removes symlinks, never real files).
 # stow doesn't prune links whose source we've since moved/renamed, so clean them explicitly:
@@ -384,11 +385,11 @@ for _perm in 700:~/.ssh 600:~/.ssh/id_ed25519 644:~/.ssh/config; do
 done
 $_fixed_perms && echo "Fixed SSH permissions"
 
-# Point the dotfiles remote at this machine's git transport (SSH or HTTPS, see GIT_PROTOCOL).
+# Point the dotfiles remote at this machine's git transport (see lib/repo.sh).
 # Read the stored URL: `remote get-url` applies url.*.insteadOf rewrites and would hide it.
 current_remote=$(git -C "$DOTFILES_DIR" config --get remote.origin.url 2>/dev/null)
 if [ "$current_remote" != "$DOTFILES_REMOTE" ]; then
-    echo "Switching dotfiles remote to $GIT_PROTOCOL..."
+    echo "Switching dotfiles remote to $DOTFILES_PROTOCOL..."
     git -C "$DOTFILES_DIR" remote set-url origin "$DOTFILES_REMOTE"
 fi
 
@@ -405,7 +406,6 @@ fi
 apt_install=("${APT_PACKAGES[@]}")
 [[ "$INSTALL_PYTHON" == true ]] && apt_install+=(python3 python3-pip python3-venv)
 [[ "$INSTALL_DOCKER" == true ]] && apt_install+=(docker-compose-v2)
-[[ "$SSH_YUBIKEY" == true ]] && apt_install+=(socat)
 # Add machine-specific packages from config
 if [ -n "$MORE_APT_PACKAGES" ]; then
     read -ra more_pkgs <<< "$MORE_APT_PACKAGES"
@@ -414,7 +414,11 @@ fi
 
 if ! dpkg -s "${apt_install[@]}" >/dev/null 2>&1; then
     if $CAN_SUDO; then
-        echo "Installing APT packages: ${apt_install[*]}" && sudo apt-get -qq install -y "${apt_install[@]}"
+        echo "Installing APT packages: ${apt_install[*]}"
+        # One unavailable package fails the whole call; then install them one by one
+        sudo apt-get -qq install -y "${apt_install[@]}" || for _pkg in "${apt_install[@]}"; do
+            dpkg -s "$_pkg" >/dev/null 2>&1 || sudo apt-get -qq install -y "$_pkg" || echo "WARNING: could not install $_pkg"
+        done
     else
         for _pkg in "${apt_install[@]}"; do dpkg -s "$_pkg" >/dev/null 2>&1 || _no_sudo_skipped+=("$_pkg"); done
     fi
@@ -544,7 +548,7 @@ fnm default lts-latest
 # install and for the agents below — where that variable points at a missing directory (no
 # systemd user session, some containers). `fnm env` is only the fallback.
 _fnm_bin=$(readlink -f "$HOME/.local/share/fnm/aliases/default" 2>/dev/null)
-if [ -d "$_fnm_bin/bin" ]; then
+if [ -n "$_fnm_bin" ] && [ -d "$_fnm_bin/bin" ]; then
     export PATH="$_fnm_bin/bin:$PATH"
 elif ! eval "$(env -u XDG_RUNTIME_DIR fnm env --shell bash 2>/dev/null)" 2>/dev/null; then
     echo "WARNING: could not put Node on PATH — npm tooling and agents may fail."
@@ -737,28 +741,8 @@ if [[ "$INSTALL_ANTIGRAVITY" == true ]]; then
         # PATH may lack ~/.local/bin in a curl-piped run — check the binary directly too
         command -v agy >/dev/null 2>&1 || [ -x "$AGY_BIN" ] || echo "WARNING: Antigravity CLI install failed — re-run setup.sh or install manually."
     fi
-    # Deploy/merge agy settings. Terminal sandbox is disabled by default in the template
-    # (`enableTerminalSandbox: false`), while `toolPermission` stays gated on `$CAN_SUDO`
-    # (`always-proceed` in rootless devbox containers, `request-review` elsewhere). Reverse-sync
-    # below only touches .permissions, so local overrides never feed back into the repo template.
-    mkdir -p ~/.gemini/antigravity-cli
-    AGY_SETTINGS="$HOME/.gemini/antigravity-cli/settings.json"
-    AGY_TEMPLATE="$DOTFILES_DIR/gemini/.gemini/antigravity-cli/settings.json"
-    if [[ -f "$AGY_SETTINGS" ]]; then
-        # Allows union + statusLine/hooks/title/enableTerminalSandbox/agentMode/allowNonWorkspaceAccess parity (only for
-        # keys the template actually has, so a missing template key never injects null or erases local values) + machine toolPermission
-        AGY_RETIRED=$(retired_permissions "$AGY_TEMPLATE")
-        merge_settings "$AGY_SETTINGS" "$AGY_TEMPLATE" \
-            "$ALLOWS_UNION_LOCAL * (.[1] | {statusLine, hooks, title, enableTerminalSandbox, agentMode, allowNonWorkspaceAccess} | with_entries(select(.value != null))) * {toolPermission: \"$AGY_TOOL_PERMISSION\"}" \
-            "Merged settings.json template into ~/.gemini/antigravity-cli/settings.json" \
-            "$AGY_RETIRED"
-    else
-        # Not a plain cp: the template's portable `~/` path rules must be made absolute for agy
-        jq --arg home "$HOME" --arg tp "$AGY_TOOL_PERMISSION" \
-            "$JQ_PATH_DEFS (.permissions |= with_entries(.value |= map(expand))) | .toolPermission = \$tp" \
-            "$AGY_TEMPLATE" > "$AGY_SETTINGS"
-        echo "Deployed settings.json template to ~/.gemini/antigravity-cli/settings.json"
-    fi
+    # agy settings: a local copy as well. toolPermission depends on the machine (AGY_TOOL_PERMISSION).
+    deploy_settings "$AGY_SETTINGS" "$(agy_settings_target)" agy
     # Deploy/merge agy MCP server config from template (preserves local auth headers / custom servers)
     mkdir -p ~/.gemini/config
     AGY_MCP_CONFIG="$HOME/.gemini/config/mcp_config.json"
@@ -776,22 +760,6 @@ if [[ "$INSTALL_ANTIGRAVITY" == true ]]; then
         fi
     fi
 fi
-
-# Reverse-sync: fold allows granted locally back into the repo templates, so they can be
-# committed and shared across machines. Same union as the forward merges, dest/src swapped.
-for _pair in "$HOME/.claude/settings.json:$DOTFILES_DIR/claude/.claude/settings.json" \
-             "$HOME/.gemini/antigravity-cli/settings.json:$DOTFILES_DIR/gemini/.gemini/antigravity-cli/settings.json"; do
-    _local="${_pair%%:*}"; _template="${_pair#*:}"
-    [ -f "$_local" ] && [ -f "$_template" ] || continue
-    if [ "$_template" = "$DOTFILES_DIR/claude/.claude/settings.json" ]; then
-        _retired="${CLAUDE_RETIRED:-$(retired_permissions "$_template")}"
-    else
-        _retired="${AGY_RETIRED:-$(retired_permissions "$_template")}"
-    fi
-    merge_settings "$_template" "$_local" "$ALLOWS_UNION" \
-        "Synced local allows into $(basename "$(dirname "$_template")")/settings.json template — commit ~/dotfiles to share" \
-        "$_retired"
-done
 
 # Uninstall the retired Gemini CLI (replaced by Antigravity; stops serving 2026-06-18).
 # Use the npm that OWNS the package — it sits in the same bin dir as the gemini launcher

@@ -6,6 +6,7 @@
 #
 # Exit codes: 0 = all green, 1 = issues found
 
+# shellcheck disable=SC2088  # the ~ in messages is for reading, not for expanding
 set -uo pipefail
 
 DOTFILES_DIR="$HOME/dotfiles"
@@ -108,7 +109,7 @@ if [[ "${1:-}" == "-u" || "${1:-}" == "--update" ]]; then
         fnm default lts-latest
         # node/npm on PATH from the alias, not `fnm env` — that needs a writable
         # $XDG_RUNTIME_DIR and gives up on boxes where it points at a missing dir.
-        if _fnm_bin=$(readlink -f "$HOME/.local/share/fnm/aliases/default" 2>/dev/null) && [ -d "$_fnm_bin/bin" ]; then
+        if _fnm_bin=$(readlink -f "$HOME/.local/share/fnm/aliases/default" 2>/dev/null) && [ -n "$_fnm_bin" ] && [ -d "$_fnm_bin/bin" ]; then
             export PATH="$_fnm_bin/bin:$PATH"
         else
             eval "$(env -u XDG_RUNTIME_DIR fnm env --shell bash 2>/dev/null)" 2>/dev/null || true
@@ -158,7 +159,7 @@ done
 print_header "Dotfiles Repository"
 
 if [ -d "$DOTFILES_DIR/.git" ]; then
-    cd "$DOTFILES_DIR"
+    cd "$DOTFILES_DIR" || exit 1
     # Contact the server (which may prompt for authentication) only when our last
     # fetch is stale — FETCH_HEAD's mtime records the last successful fetch. Within
     # 24h, compare against the already-fetched origin/main instead of hitting the network.
@@ -202,14 +203,14 @@ else
     missing_items+=("dotfiles-clone")
 fi
 
-# Check the remote matches this machine's git transport (SSH only with SSH_YUBIKEY/SSH_LOCAL)
+# Check the remote matches this machine's git transport (SSH wherever a key exists)
 if [ -d "$DOTFILES_DIR/.git" ]; then
     # Stored URL, not `remote get-url` — that applies url.*.insteadOf rewrites
     current_remote=$(git -C "$DOTFILES_DIR" config --get remote.origin.url 2>/dev/null)
     if [ "$current_remote" = "$DOTFILES_REMOTE" ]; then
-        print_row "Remote URL" "${GREEN}✓ $GIT_PROTOCOL${NC}" "$current_remote"
+        print_row "Remote URL" "${GREEN}✓ $DOTFILES_PROTOCOL${NC}" "$current_remote"
     else
-        print_row "Remote URL" "${YELLOW}~ Not $GIT_PROTOCOL${NC}" "$current_remote"
+        print_row "Remote URL" "${YELLOW}~ Not $DOTFILES_PROTOCOL${NC}" "$current_remote"
         missing_items+=("dotfiles-remote")
     fi
 fi
@@ -374,6 +375,15 @@ check_symlink ".codex/AGENTS.md" "$HOME/.codex/AGENTS.md" "$GLOBAL_INSTRUCTIONS"
 check_symlink ".gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md" "$GLOBAL_INSTRUCTIONS" "llm-global"
 check_symlink ".pi/agent/AGENTS.md" "$HOME/.pi/agent/AGENTS.md" "$GLOBAL_INSTRUCTIONS" "llm-global"
 
+# --- Shared Skills ---
+print_header "Shared Skills"
+for skill in "$DOTFILES_DIR"/skills/*/; do
+    [ -f "$skill/SKILL.md" ] || continue
+    name=$(basename "$skill")
+    check_symlink ".claude/skills/$name" "$HOME/.claude/skills/$name" "$DOTFILES_DIR/skills/$name" "skills"
+    check_symlink ".agents/skills/$name" "$HOME/.agents/skills/$name" "$DOTFILES_DIR/skills/$name" "skills"
+done
+
 # --- Claude Code Settings ---
 # Only when Claude is enabled — a disabled machine has no Claude settings to check (the
 # always-on ~/.claude/CLAUDE.md global-instructions symlink is validated separately above).
@@ -386,39 +396,11 @@ if [ -L "$HOME/.claude/settings.json" ]; then
     print_row ".claude/settings.json" "${YELLOW}~ Is a symlink${NC}" "→ $target (should be a copy)"
     missing_items+=("claude-settings-symlink")
 elif [ -f "$HOME/.claude/settings.json" ]; then
-    # Check for required top-level keys (except model, which is user-configurable)
-    local_settings="$HOME/.claude/settings.json"
-    required_keys=("permissions" "hooks" "statusLine" "terminalTitleFromRename" "autoMemoryEnabled" "remoteControlAtStartup" "includeCoAuthoredBy" "attribution" "awaySummaryEnabled" "spinnerTipsEnabled" "feedbackSurveyRate")
-    missing_keys=()
-
-    for key in "${required_keys[@]}"; do
-        # Test presence with has(), not `.$key`: `jq -e` keys its exit status off the output
-        # value, so a legitimately `false`/`null` value (e.g. includeCoAuthoredBy) would look
-        # absent. has() reflects only whether the key exists, regardless of its value.
-        if ! jq -e "has(\"$key\")" "$local_settings" >/dev/null 2>&1; then
-            missing_keys+=("$key")
-        fi
-    done
-
-    if [ ${#missing_keys[@]} -eq 0 ]; then
-        print_row ".claude/settings.json" "${GREEN}✓ Complete${NC}" "all required keys present"
+    if same_json "$(cat "$CLAUDE_SETTINGS")" "$(claude_settings_target)"; then
+        print_row ".claude/settings.json" "${GREEN}✓ Matches template${NC}" ""
     else
-        print_row ".claude/settings.json" "${YELLOW}~ Missing keys${NC}" "${missing_keys[*]}"
+        print_row ".claude/settings.json" "${YELLOW}~ Differs${NC}" "from the template"
         missing_items+=("claude-settings")
-    fi
-
-    # Check for untracked permissions
-    untracked_cmds=$(jq -r -s 'def p: [.permissions | (.allow[]?, .deny[]?, .ask[]?)]; ((.[0] | p) - (.[1] | p)) | if length > 0 then join(", ") else empty end' "$local_settings" "$DOTFILES_DIR/claude/.claude/settings.json" 2>/dev/null)
-    if [ -n "$untracked_cmds" ]; then
-        print_row ".claude/settings.json" "${YELLOW}~ Untracked allows${NC}" "+ $untracked_cmds"
-        missing_items+=("claude-untracked-allows")
-    fi
-
-    # Check the reverse: template allows missing locally (forward-sync gap)
-    behind_cmds=$(jq -r -s 'def p: [.permissions | (.allow[]?, .deny[]?, .ask[]?)]; ((.[1] | p) - (.[0] | p)) | if length > 0 then join(", ") else empty end' "$local_settings" "$DOTFILES_DIR/claude/.claude/settings.json" 2>/dev/null)
-    if [ -n "$behind_cmds" ]; then
-        print_row ".claude/settings.json" "${YELLOW}~ Behind template${NC}" "- $behind_cmds"
-        missing_items+=("claude-template-allows")
     fi
 else
     print_row ".claude/settings.json" "${RED}x Missing${NC}" "run setup.sh to create from template"
@@ -432,7 +414,6 @@ fi
 if [[ "$INSTALL_ANTIGRAVITY" == true ]]; then
 print_header "Antigravity Configuration"
 
-AGY_SETTINGS="$HOME/.gemini/antigravity-cli/settings.json"
 if [ -L "$HOME/.gemini/antigravity-cli" ]; then
     # Folded stow symlink: agy writes runtime state (settings, oauth token, logs) into the repo
     print_row "agy config dir" "${RED}x Stow symlink${NC}" "agy writes into the repo — run setup.sh to unfold"
@@ -442,49 +423,11 @@ elif [ -L "$AGY_SETTINGS" ]; then
     print_row "agy settings.json" "${YELLOW}~ Is a symlink${NC}" "→ $target (should be a copy)"
     missing_items+=("agy-settings-symlink")
 elif [ -f "$AGY_SETTINGS" ]; then
-    required_keys=("permissions" "statusLine" "hooks" "title" "enableTerminalSandbox" "toolPermission" "agentMode" "allowNonWorkspaceAccess")
-    missing_keys=()
-
-    for key in "${required_keys[@]}"; do
-        # has() tests presence regardless of value — see the Claude check above for why.
-        if ! jq -e "has(\"$key\")" "$AGY_SETTINGS" >/dev/null 2>&1; then
-            missing_keys+=("$key")
-        fi
-    done
-
-    if [ ${#missing_keys[@]} -eq 0 ]; then
-        print_row "agy settings.json" "${GREEN}✓ Complete${NC}" "all required keys present"
+    if same_json "$(cat "$AGY_SETTINGS")" "$(agy_settings_target)"; then
+        print_row "agy settings.json" "${GREEN}✓ Matches template${NC}" "toolPermission: $AGY_TOOL_PERMISSION"
     else
-        print_row "agy settings.json" "${YELLOW}~ Missing keys${NC}" "${missing_keys[*]}"
+        print_row "agy settings.json" "${YELLOW}~ Differs${NC}" "from the template"
         missing_items+=("agy-settings")
-    fi
-
-    # Terminal sandbox is disabled by default; toolPermission still matches CAN_SUDO (containers auto-approve)
-    if ! jq -e '.enableTerminalSandbox == false' "$AGY_SETTINGS" >/dev/null 2>&1; then
-        print_row "agy settings.json" "${YELLOW}~ enableTerminalSandbox${NC}" "want false (re-run setup.sh)"
-        missing_items+=("agy-settings")
-    fi
-    if ! jq -e --arg want "$AGY_TOOL_PERMISSION" '.toolPermission == $want' "$AGY_SETTINGS" >/dev/null 2>&1; then
-        print_row "agy settings.json" "${YELLOW}~ toolPermission${NC}" "want $AGY_TOOL_PERMISSION (re-run setup.sh)"
-        missing_items+=("agy-settings")
-    fi
-    if ! jq -e '.agentMode == "accept-edits"' "$AGY_SETTINGS" >/dev/null 2>&1; then
-        print_row "agy settings.json" "${YELLOW}~ agentMode${NC}" "want accept-edits (re-run setup.sh)"
-        missing_items+=("agy-settings")
-    fi
-
-    # Check for untracked permissions
-    untracked_cmds=$(jq -r -s --arg home "$HOME" "$JQ_PATH_DEFS"' def p: [.permissions | (.allow[]?, .deny[]?, .ask[]?)] | map(collapse); ((.[0] | p) - (.[1] | p)) | if length > 0 then join(", ") else empty end' "$AGY_SETTINGS" "$DOTFILES_DIR/gemini/.gemini/antigravity-cli/settings.json" 2>/dev/null)
-    if [ -n "$untracked_cmds" ]; then
-        print_row "agy settings.json" "${YELLOW}~ Untracked allows${NC}" "+ $untracked_cmds"
-        missing_items+=("agy-untracked-allows")
-    fi
-
-    # Check the reverse: template allows missing locally (forward-sync gap)
-    behind_cmds=$(jq -r -s --arg home "$HOME" "$JQ_PATH_DEFS"' def p: [.permissions | (.allow[]?, .deny[]?, .ask[]?)] | map(collapse); ((.[1] | p) - (.[0] | p)) | if length > 0 then join(", ") else empty end' "$AGY_SETTINGS" "$DOTFILES_DIR/gemini/.gemini/antigravity-cli/settings.json" 2>/dev/null)
-    if [ -n "$behind_cmds" ]; then
-        print_row "agy settings.json" "${YELLOW}~ Behind template${NC}" "- $behind_cmds"
-        missing_items+=("agy-template-allows")
     fi
 else
     print_row "agy settings.json" "${RED}x Missing${NC}" "run setup.sh to create/merge from template"
@@ -622,7 +565,7 @@ fi
 fi
 
 # --- SSH --- only where git runs over SSH; an HTTPS machine wants no key and skips the ssh package
-if [[ "$GIT_PROTOCOL" == ssh ]]; then
+if [[ "$DOTFILES_PROTOCOL" == ssh ]]; then
 print_header "SSH"
 
 if [ -s "$HOME/.ssh/id_ed25519" ]; then
@@ -812,13 +755,13 @@ if dpkg -s gh >/dev/null 2>&1; then
             print_row "gh config.yml" "${YELLOW}~ Is a symlink${NC}" "should be a local copy (setup.sh unfolds it)"
             missing_items+=("gh-config")
         fi
-        # Must match GIT_PROTOCOL: with SSH (YubiKey-gated) git must not fall back to https, where
+        # Must match PROJECT_PROTOCOL: with SSH (YubiKey-gated) git must not fall back to https, where
         # gh's credential helper would push using the API token with no hardware-presence check
         gh_proto=$(gh config get git_protocol 2>/dev/null)
-        if [ "$gh_proto" = "$GIT_PROTOCOL" ]; then
+        if [ "$gh_proto" = "$PROJECT_PROTOCOL" ]; then
             print_row "gh git protocol" "${GREEN}✓ $gh_proto${NC}" ""
         else
-            print_row "gh git protocol" "${YELLOW}~ ${gh_proto:-unset}${NC}" "want $GIT_PROTOCOL (re-run setup.sh)"
+            print_row "gh git protocol" "${YELLOW}~ ${gh_proto:-unset}${NC}" "want $PROJECT_PROTOCOL (re-run setup.sh)"
             missing_items+=("gh-config")
         fi
     fi
@@ -847,7 +790,7 @@ fi
 if [[ -d "$HOME/.local/share/fnm" ]]; then
     export PATH="$HOME/.local/share/fnm:$PATH"
     _fnm_bin=$(readlink -f "$HOME/.local/share/fnm/aliases/default" 2>/dev/null)
-    [ -d "$_fnm_bin/bin" ] && export PATH="$_fnm_bin/bin:$PATH"
+    [ -n "$_fnm_bin" ] && [ -d "$_fnm_bin/bin" ] && export PATH="$_fnm_bin/bin:$PATH"
 fi
 if command -v fnm >/dev/null 2>&1; then
     print_row "fnm" "${GREEN}✓ Installed${NC}" "$(fnm --version 2>/dev/null)"
@@ -977,7 +920,26 @@ fi
 if [[ "$INSTALL_CLAUDE" == true ]]; then
     if command -v claude >/dev/null 2>&1; then
         claude_ver=$(claude --version 2>/dev/null || echo "unknown")
-        print_row "Claude Code CLI" "${GREEN}✓ Installed${NC}" "$claude_ver"
+        # Older versions don't read AGENTS.md
+        if [ "$(printf '%s\n' 2.1.277 "${claude_ver%% *}" | sort -V | head -1)" = 2.1.277 ]; then
+            print_row "Claude Code CLI" "${GREEN}✓ Installed${NC}" "$claude_ver"
+        else
+            print_row "Claude Code CLI" "${YELLOW}~ Too old${NC}" "$claude_ver can't read AGENTS.md, needs 2.1.277"
+            missing_items+=("claude-update")
+        fi
+        # Prove that the sandbox can start. Claude runs commands unsandboxed when it can't.
+        if $CAN_SUDO && [[ "$CLAUDE_SANDBOX" == true ]]; then
+            if bwrap_err=$(bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user --unshare-pid --unshare-net true 2>&1); then
+                print_row "Claude sandbox" "${GREEN}✓ Starts${NC}" ""
+            else
+                print_row "Claude sandbox" "${RED}x Doesn't start${NC}" "${bwrap_err:0:80}"
+                missing_items+=("claude-sandbox")
+            fi
+        elif ! $CAN_SUDO; then
+            print_row "Claude sandbox" "${GREEN}✓ Container${NC}" "the container is the sandbox"
+        else
+            print_row "Claude sandbox" "${YELLOW}~ Off${NC}" "CLAUDE_SANDBOX=false in .setup.conf"
+        fi
     else
         print_row "Claude Code CLI" "${RED}x Missing${NC}" ""
         missing_items+=("claude-cli")
@@ -1014,16 +976,32 @@ if $gemini_leftover; then
     missing_items+=("gemini-migrate")
 fi
 
-# --- Project Agent Files (~/dotfiles CLAUDE/AGENTS/GEMINI symlinks) ---
-# The dotfiles repo follows its own validate_project.sh contract: each agent file is a
-# symlink to the repo-root CONTRIBUTING.md. Checked natively here (rather than shelling
-# out to validate_project.sh, whose differently-styled output broke the flow) — the fix
-# is a single `bash setup.sh`, which recreates any missing links.
-print_header "Project Agent Files (~/dotfiles)"
-PROJECT_CONTRIBUTING="$DOTFILES_DIR/CONTRIBUTING.md"
-for agent_file in CLAUDE.md AGENTS.md; do
-    check_symlink "$agent_file" "$DOTFILES_DIR/$agent_file" "$PROJECT_CONTRIBUTING" "project-agent-symlinks"
-done
+# --- Git push guard ---
+print_header "Git Push Guard"
+if [ "$(git config --global --type=path --get core.hooksPath 2>/dev/null)" = "$DOTFILES_DIR/git-hooks" ] && [ -x "$DOTFILES_DIR/git-hooks/pre-push" ]; then
+    print_row "Global hooks" "${GREEN}✓ Active${NC}" "→ dotfiles/git-hooks"
+else
+    print_row "Global hooks" "${RED}x Not active${NC}" "core.hooksPath should be ~/dotfiles/git-hooks"
+    missing_items+=("stow-git")
+fi
+
+# --- Repos ---
+# setup.sh fixes ~/dotfiles only. For other repos this is a hint and never a failure, otherwise
+# `validate_setup.sh || ./setup.sh` would rerun setup.sh for something it can't fix.
+print_header "Repos"
+if todo=$(cd "$DOTFILES_DIR" && bash bin/bin/validate_project.sh -q); then
+    print_row "~/dotfiles agent files" "${GREEN}✓ Up to date${NC}" ""
+else
+    print_row "~/dotfiles agent files" "${YELLOW}~ Outdated${NC}" "$todo"
+    missing_items+=("project-files")
+fi
+repo_fixes=$(bash "$DOTFILES_DIR/bin/bin/check_repos.sh" --fix-list | grep -vF "\"$DOTFILES_DIR\"")
+if [ -n "$repo_fixes" ]; then
+    print_row "Other repos" "${YELLOW}~ $(wc -l <<<"$repo_fixes") to update${NC}" "optional, when it suits you:"
+    printf '%s\n' "$repo_fixes" | sed 's/^/      /'
+else
+    print_row "Other repos" "${GREEN}✓ Up to date${NC}" "$PROJECT_PROTOCOL for project repos"
+fi
 
 # ==========================================
 #  SUMMARY + FIX COMMANDS
@@ -1055,7 +1033,7 @@ setup_items=()
 manual_items=()
 for item in "${unique_items[@]}"; do
     case "$item" in
-        prereq-*|pro-apt-news|pro-mask-services|dotfiles-remote|gh-config|conf-key-*|stow-*|bashrc-loader|ssh-decrypt|ssh-regen-pub|ssh-dir-perms|ssh-key-perms|ssh-config-perms|llm-global|project-agent-symlinks|bin-exec|apt-*|install-*|ff-snap-pin|path-dedup|docker-group|claude-cli|antigravity-cli|claude-settings|agy-settings|gemini-migrate|claude-untracked-allows|agy-untracked-allows|claude-template-allows|agy-template-allows|agy-mcp-config|agy-config-dir|pi-cli|pi-settings|pi-settings-symlink|pi-packages|pi-favorites|pi-model-names|pi-models)
+        prereq-*|pro-apt-news|pro-mask-services|dotfiles-remote|gh-config|conf-key-*|stow-*|bashrc-loader|ssh-decrypt|ssh-regen-pub|ssh-dir-perms|ssh-key-perms|ssh-config-perms|llm-global|project-files|skills|bin-exec|apt-*|install-*|ff-snap-pin|path-dedup|docker-group|claude-cli|antigravity-cli|claude-settings|agy-settings|gemini-migrate|agy-mcp-config|agy-config-dir|pi-cli|pi-settings|pi-settings-symlink|pi-packages|pi-favorites|pi-model-names|pi-models)
             setup_items+=("$item") ;;
         *)
             manual_items+=("$item") ;;
@@ -1098,6 +1076,15 @@ for item in "${manual_items[@]+${manual_items[@]}}"; do
         wsl-ipv6-pin)
             printf "\n  ${CYAN}# Remove the static IPv6 pin from /etc/wsl.conf, then: wsl.exe --shutdown${NC}\n"
             echo "  sudo sed -i '/ip -6 addr/d' /etc/wsl.conf  # then reopen the shell"
+            ;;
+        claude-update)
+            printf "\n  ${CYAN}# Update Claude Code${NC}\n"
+            echo "  claude update"
+            ;;
+        claude-sandbox)
+            printf "\n  ${CYAN}# Claude's sandbox can't start. On Ubuntu this is usually AppArmor:${NC}\n"
+            echo "  # https://code.claude.com/docs/en/sandbox-troubleshooting#apparmor-restriction-stops-bubblewrap"
+            echo "  # To do without it: CLAUDE_SANDBOX=false in ~/dotfiles/.setup.conf, then run setup.sh"
             ;;
         claude-settings-symlink)
             printf "\n  ${CYAN}# Convert settings.json from symlink to copy${NC}\n"

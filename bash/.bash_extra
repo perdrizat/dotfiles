@@ -63,7 +63,7 @@ export FORCE_COLOR=3
 
 # Only cd to home if we are currently in a Windows drive mapping
 if [[ "$PWD" == "/mnt/c/Users/mperd" ]]; then
-    cd ~
+    cd ~ || true
 fi
 
 # --- Windows ssh-agent (YubiKey) relay ---
@@ -97,3 +97,9 @@ esac
 
 # devbox host: per-container aliases and `devbox` completion, owned by the devbox repo
 [ -f ~/devbox/shell.bash ] && . ~/devbox/shell.bash
+
+# Weekly housekeeping report for all repos, in the background. Claude mentions it at the next start.
+if [[ $- == *i* ]] && [ -x ~/bin/check_repos.sh ] \
+    && [ -z "$(find ~/.local/state/dotfiles/housekeeping.txt -mtime -7 2>/dev/null)" ]; then
+    (~/bin/check_repos.sh --weekly >/dev/null 2>&1 &)
+fi
