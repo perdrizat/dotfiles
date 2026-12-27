@@ -123,7 +123,8 @@ local_or_empty() { if [ -s "$1" ]; then cat "$1"; else echo '{}'; fi; }
 
 # Claude's Bash sandbox, only on hosts: writes stay in the project and package caches, Windows drives and
 # the remaining agent credentials are hidden, and nothing is retried unsandboxed (run it yourself with `! cmd`).
-# gh's token stays readable, because gh and git push need it. In containers the key isn't touched.
+# gh's token stays readable, because gh and git push need it (see claude_settings_target).
+# In containers the key isn't touched.
 claude_sandbox() {
     $CAN_SUDO || { echo null; return; }
     [[ "$CLAUDE_SANDBOX" == true ]] || { echo '{"enabled": false}'; return; }
@@ -144,7 +145,11 @@ claude_settings_target() {
         $t[0] as $t | $l + $t
         | .env = (($l.env // {}) + $t.env)
         | if $l.model then .model = $l.model else . end
-        | if $sandbox then .sandbox = $sandbox else . end'
+        | if $sandbox then .sandbox = $sandbox else . end
+        # Read deny rules also apply inside the sandbox, where this one would break gh and git push.
+        # So there the Read tool asks instead.
+        | "Read(~/.config/gh/hosts.yml)" as $gh
+        | if $sandbox.enabled then .permissions.deny -= [$gh] | .permissions.ask += [$gh] else . end'
 }
 
 # agy wants absolute paths in its file rules; the template stores them as ~/…
