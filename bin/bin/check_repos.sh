@@ -113,6 +113,8 @@ weekly_report() {
             && echo "$name: has release cooldown exemptions — remove those older than 7 days"
         n=$(wc -l 2>/dev/null < "$repo/AGENTS.md") && [ "$n" -gt 200 ] && echo "$name: AGENTS.md has $n lines — trim it"
 
+        repo_has_verify_skill "$repo" || echo "$name: no verify skill — agents don't know how to check a change by running it"
+
         f="$repo/.claude/settings.local.json"
         n=$(jq '[.permissions.allow[]?] | length' "$f" 2>/dev/null)
         [ "${n:-0}" -gt 0 ] && echo "$name: $n local approvals to review for sharing"

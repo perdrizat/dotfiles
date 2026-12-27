@@ -7,6 +7,7 @@
 # Expected layout:
 #   AGENTS.md        instructions for agents (Claude Code, Codex, Antigravity and Pi all read it)
 #   CONTRIBUTING.md  for people: setup, proposing a change
+#   .claude/skills/  a verify skill: how to run and check a change (only a note, not every repo needs one)
 #   .tmp/            agents' scratch dir, ignored by git
 #   origin           HTTPS or SSH as set by GIT_HTTPS in ~/dotfiles/.setup.conf
 #
@@ -52,6 +53,8 @@ if [ -f AGENTS.md ] && [ ! -L AGENTS.md ]; then
     fi
     is_link_to_contributing GEMINI.md \
         && bad GEMINI.md "Leftover link" "from an older layout" "remove the GEMINI.md link"
+    if repo_has_verify_skill; then ok "verify skill" "Present"
+    else note "verify skill" "Missing" "agents don't know how to check a change by running it"; fi
     grep -qxE '/?(AGENTS|CLAUDE|GEMINI)\.md' .gitignore 2>/dev/null \
         && bad .gitignore "Hides agent files" "AGENTS.md must be committed" "un-ignore AGENTS.md"
 fi
