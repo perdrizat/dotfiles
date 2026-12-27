@@ -1,101 +1,100 @@
 #!/bin/bash
-# validate_project.sh — Check agent file setup in the current project
+# validate_project.sh — Check one repo's agent files and git setup. Read-only; init_project.sh fixes what it finds.
 #
-# Verifies:
-#   - CONTRIBUTING.md exists (source of truth)
-#   - CLAUDE.md, AGENTS.md are symlinks to CONTRIBUTING.md
-#   - Those symlinks and the .tmp/ scratch dir are listed in .gitignore
-#   - .tmp/ agent scratch dir exists
+# Usage: validate_project.sh [-q]
+#   -q   quiet: only print what init_project.sh would fix, as one line, and skip the GitHub lookup
+#
+# Expected layout:
+#   AGENTS.md        instructions for agents (Claude Code, Codex, Antigravity and Pi all read it)
+#   CONTRIBUTING.md  for people: setup, proposing a change
+#   .tmp/            agents' scratch dir, ignored by git
+#   origin           HTTPS or SSH as set by GIT_HTTPS in ~/dotfiles/.setup.conf
+#
+# Exit codes: 0 = fine (notes don't count), 1 = init_project.sh has something to do, 2 = not our repo
 
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-NC='\033[0m'
+DOTFILES_DIR="$HOME/dotfiles"
+source "$DOTFILES_DIR/lib/repo.sh"
+load_git_protocols
 
-issues=0
-fix_commands=()
+RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; NC='\033[0m'
+QUIET=false; [ "${1:-}" = "-q" ] && QUIET=true
+findings=()
 
-check_source() {
-    if [ -f CONTRIBUTING.md ]; then
-        printf "  %-20s ${GREEN}✓ Present${NC}\n" "CONTRIBUTING.md"
-    else
-        printf "  %-20s ${RED}x Missing${NC}  — create it or run init_project.sh\n" "CONTRIBUTING.md"
-        ((issues++))
-    fi
-}
+row()  { $QUIET || printf "  %-18s %b  %s\n" "$1" "$2" "$3"; }
+ok()   { row "$1" "${GREEN}✓ $2${NC}" "${3:-}"; }
+note() { row "$1" "${YELLOW}~ $2${NC}" "${3:-}"; }
+bad()  { row "$1" "${RED}x $2${NC}" "${3:-}"; findings+=("$4"); }
 
-check_symlink() {
-    local name="$1"
-    if [ -L "$name" ]; then
-        local target
-        target=$(readlink "$name")
-        if [ "$target" = "CONTRIBUTING.md" ]; then
-            printf "  %-20s ${GREEN}✓ Linked${NC}  → CONTRIBUTING.md\n" "$name"
-        else
-            printf "  %-20s ${YELLOW}~ Wrong target${NC}  → %s (expected CONTRIBUTING.md)\n" "$name" "$target"
-            fix_commands+=("rm $name && ln -s CONTRIBUTING.md $name")
-            ((issues++))
-        fi
-    elif [ -f "$name" ]; then
-        printf "  %-20s ${RED}x Regular file${NC}  — replace with symlink\n" "$name"
-        fix_commands+=("rm $name && ln -s CONTRIBUTING.md $name")
-        ((issues++))
-    else
-        printf "  %-20s ${RED}x Missing${NC}\n" "$name"
-        fix_commands+=("ln -s CONTRIBUTING.md $name")
-        ((issues++))
-    fi
-}
-
-check_gitignore() {
-    local name="$1"
-    if [ -f .gitignore ] && grep -qxF "$name" .gitignore; then
-        return
-    fi
-    printf "  %-20s ${RED}x Not in .gitignore${NC}\n" "$name"
-    fix_commands+=("echo '$name' >> .gitignore")
-    ((issues++))
-}
-
-check_scratch_dir() {
-    if [ -d .tmp ]; then
-        printf "  %-20s ${GREEN}✓ Present${NC}\n" ".tmp/"
-    else
-        printf "  %-20s ${RED}x Missing${NC}  — agent scratch dir\n" ".tmp/"
-        fix_commands+=("mkdir -p .tmp")
-        ((issues++))
-    fi
-    check_gitignore ".tmp/"
-}
-
-echo "Agent file check:"
-
-check_source
-
-for name in CLAUDE.md AGENTS.md; do
-    check_symlink "$name"
-    check_gitignore "$name"
-done
-
-check_scratch_dir
-
-echo ""
-
-if [ "$issues" -eq 0 ]; then
-    exit 0
+top=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$top" || true
+if [ -n "$top" ] && ! repo_is_own; then
+    $QUIET || echo "Not one of your repos ($(repo_url)) — nothing to check."
+    exit 2
 fi
 
-echo "To fix, copy-paste:"
-echo ""
-# One-liner: `( cd "<run cwd>" && cmd1 && cmd2 && ... )`.
-# The cd prefix uses the script's run cwd so the line is pasteable from any shell,
-# whether validate_project.sh was launched standalone inside a project or invoked
-# from validate_setup.sh (which cd's into ~/dotfiles before calling it).
-fix_line="( cd \"$(pwd)\""
-for cmd in "${fix_commands[@]}"; do
-    fix_line+=" && $cmd"
-done
-fix_line+=" )"
-echo "$fix_line"
-echo ""
+$QUIET || echo "Project check: $PWD"
+
+is_link_to_contributing() { [ -L "$1" ] && [ "$(readlink "$1")" = "CONTRIBUTING.md" ]; }
+
+if [ -f AGENTS.md ] && [ ! -L AGENTS.md ]; then
+    ok AGENTS.md "Present"
+    if [ -f CONTRIBUTING.md ]; then ok CONTRIBUTING.md "Present"; else bad CONTRIBUTING.md "Missing" "" "add CONTRIBUTING.md"; fi
+elif [ -f CONTRIBUTING.md ]; then
+    bad AGENTS.md "Old layout" "CONTRIBUTING.md is still the agents' file" "migrate to AGENTS.md"
+else
+    bad AGENTS.md "Missing" "" "create AGENTS.md"
+fi
+
+if [ -f AGENTS.md ] && [ ! -L AGENTS.md ]; then
+    if is_link_to_contributing CLAUDE.md; then
+        bad CLAUDE.md "Leftover link" "Claude reads it instead of AGENTS.md" "remove the CLAUDE.md link"
+    elif [ -e CLAUDE.md ] || [ -e CLAUDE.local.md ]; then
+        note CLAUDE.md "Exists" "Claude then ignores AGENTS.md, unless this file imports it (@AGENTS.md)"
+    fi
+    grep -qxE '/?(AGENTS|CLAUDE)\.md' .gitignore 2>/dev/null \
+        && bad .gitignore "Hides agent files" "AGENTS.md must be committed" "un-ignore AGENTS.md"
+fi
+
+if [ -d .tmp ] && grep -qxE '/?\.tmp/?' .gitignore 2>/dev/null; then ok .tmp/ "Present, ignored"
+else bad .tmp/ "Missing" "scratch dir, ignored by git" "set up .tmp/"; fi
+
+if [ -n "$top" ]; then
+    url=$(repo_url)
+    if [ -z "$url" ]; then
+        note origin "No remote" "treat the repo as public until you know"
+    elif repo_url_ok; then
+        ok origin "$url"
+    elif repo_is_dotfiles; then
+        note origin "$url" "setup.sh switches this to $DOTFILES_PROTOCOL"
+    else
+        bad origin "$url" "want $PROJECT_PROTOCOL (GIT_HTTPS in ~/dotfiles/.setup.conf)" "switch origin to $PROJECT_PROTOCOL"
+    fi
+    hooks=$(git config --local --get core.hooksPath 2>/dev/null)
+    [ -n "$hooks" ] && note "push guard" "Not active" "this repo uses its own hooks ($hooks)"
+fi
+
+# Visibility decides how main can be protected. Looked up every time, never stored: it can change.
+if ! $QUIET && slug=$(repo_slug) && [ -n "$slug" ]; then
+    visibility=$(gh api "repos/$slug" --jq .visibility 2>/dev/null)
+    if ! [[ "$visibility" =~ ^(public|private|internal)$ ]]; then
+        # No gh or no access: an anonymous request still tells public from the rest
+        code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "https://api.github.com/repos/$slug" 2>/dev/null)
+        visibility=unknown; [ "$code" = 200 ] && visibility=public
+    fi
+    branch=$(repo_default_branch)
+    case "$visibility" in
+        public)
+            rules=$(gh api "repos/$slug/rules/branches/$branch" --jq length 2>/dev/null)
+            if [[ "$rules" =~ ^[1-9] ]]; then ok visibility "Public" "$branch has a ruleset"
+            else note visibility "Public" "$branch has no ruleset — require pull requests: https://github.com/$slug/settings/rules"; fi ;;
+        private|internal) ok visibility "Private" "$branch is protected by the push guard only" ;;
+        *) note visibility "Unknown" "treat it as public, and $branch as unprotected" ;;
+    esac
+fi
+
+[ ${#findings[@]} -eq 0 ] && exit 0
+if $QUIET; then
+    printf '%s\n' "$(IFS=,; echo "${findings[*]}" | sed 's/,/, /g')"
+else
+    printf '\nTo fix:\n  ( cd "%s" && init_project.sh )\n' "$PWD"
+fi
 exit 1

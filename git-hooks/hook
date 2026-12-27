@@ -1,0 +1,79 @@
+#!/bin/bash
+# hook — global git hooks for every repo (core.hooksPath in git/.gitconfig; each hook name links here).
+#
+# Adds two things, then runs the repo's own .git/hooks/<name>, which core.hooksPath would otherwise disable:
+#   commit-msg  agents only: the message needs a body (it is our change record) and no attribution lines
+#   pre-push    everyone: gitleaks on the commits being pushed
+#               agents only: no pushes to main/master/production, except the first one that creates main
+#
+# This prevents mistakes. It is not a security boundary: --no-verify skips it.
+# A repo with its own core.hooksPath (husky, …) doesn't use this at all; validate_project.sh reports that.
+
+name=$(basename "$0")
+stdin=""
+
+# Claude and pi mark their shells; agy is found through the parent processes. The markers are needed
+# because a sandbox can hide the parents.
+run_by_agent() {
+    [ -n "${CLAUDECODE:-}${PI_CODING_AGENT:-}" ] && return 0
+    local pid=$PPID comm
+    while [ "${pid:-0}" -gt 1 ]; do
+        comm=$(cat "/proc/$pid/comm" 2>/dev/null) || return 1
+        case "$comm" in claude|agy|pi|codex) return 0 ;; esac
+        pid=$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null)
+    done
+    return 1
+}
+
+refuse() { printf 'x %s refused: %s\n' "$name" "$1" >&2; exit 1; }
+
+check_commit_msg() {
+    run_by_agent || return 0
+    local msg subject body
+    msg=$(sed '/^# -* >8 -*$/,$d' "$1" | grep -v '^#')
+    subject=$(grep -m1 '[^[:space:]]' <<<"$msg")
+    [[ "$subject" =~ ^(Merge|Revert|fixup!|squash!)\  ]] && return 0
+    if grep -qiE '^(co-authored-by|claude-session):|generated with|claude\.ai/(code|share)' <<<"$msg"; then
+        refuse "no attribution lines in commit messages."
+    fi
+    body=$(grep '[^[:space:]]' <<<"$msg" | tail -n +2)
+    [ -n "$body" ] || refuse "add a body, one '- ' line per change. git log is the change record."
+}
+
+check_push() {
+    local remote="$1" lref lsha rref rsha branch zero='^0+$' range
+    while read -r lref lsha rref rsha; do
+        [ -n "$rref" ] || continue
+        branch="${rref#refs/heads/}"
+        case "$branch" in
+            main|master)
+                # An all-zero remote id means the branch doesn't exist yet: the first push may create it
+                if run_by_agent && { ! [[ "$rsha" =~ $zero ]] || [[ "$lsha" =~ $zero ]]; }; then
+                    refuse "agents don't push to $branch. Push a feature branch and open a pull request."
+                fi ;;
+            production) run_by_agent && refuse "agents don't push to production." ;;
+        esac
+        [[ "$lsha" =~ $zero ]] && continue  # deleting a branch: nothing to scan
+        if ! command -v gitleaks >/dev/null 2>&1; then
+            echo "~ pre-push: gitleaks is missing, $lref was NOT scanned for secrets" >&2
+            continue
+        fi
+        if [[ "$rsha" =~ $zero ]] || ! git cat-file -e "$rsha" 2>/dev/null; then
+            range="$lsha --not --remotes=$remote"
+        else
+            range="$rsha..$lsha"
+        fi
+        gitleaks detect --no-banner --redact --verbose --log-level=error --log-opts="$range" >&2 \
+            || refuse "gitleaks found a possible secret (above). Real: remove it from the commits. False alarm: add its fingerprint to .gitleaksignore."
+    done <<<"$stdin"
+}
+
+case "$name" in
+    commit-msg) check_commit_msg "$1" ;;
+    pre-push)   stdin=$(cat); check_push "$1" ;;
+esac
+
+own="$(git rev-parse --git-common-dir 2>/dev/null)/hooks/$name"
+if [ -x "$own" ]; then
+    if [ "$name" = pre-push ]; then printf '%s\n' "$stdin" | "$own" "$@"; else exec "$own" "$@"; fi
+fi

@@ -8,6 +8,7 @@
 	ff = only
 [core]
 	editor = vim
+	hooksPath = ~/dotfiles/git-hooks
 [alias]
 	st = status
 	lg = log --oneline --graph --decorate
