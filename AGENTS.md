@@ -59,6 +59,7 @@ Top-level folders are stow packages, linked into `$HOME`. New ones are picked up
   read and write. Never Administration or Workflows. Leave `dotfiles` out, except where it is maintained without a YubiKey.
 - `gh` stores it in plain text in `~/.config/gh/hosts.yml`, so its small scope is the protection. Never `export GH_TOKEN`.
 - A token that can push a branch can also push `main` and merge. The push guard prevents mistakes, not intent. Public repos can
-  add a ruleset on `main`; for private repos GitHub charges for that.
+  import the ruleset `lib/protect-main.json`, see [CONTRIBUTING.md](CONTRIBUTING.md#protect-main-in-your-own-repos). For
+  private repos GitHub charges for that.
 
 `CHANGELOG.md` is a frozen archive up to 2026-12-27. Since then the commit bodies are the record: `git log`.

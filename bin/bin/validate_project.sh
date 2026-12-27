@@ -87,7 +87,7 @@ if ! $QUIET && slug=$(repo_slug) && [ -n "$slug" ]; then
         public)
             rules=$(gh api "repos/$slug/rules/branches/$branch" --jq length 2>/dev/null)
             if [[ "$rules" =~ ^[1-9] ]]; then ok visibility "Public" "$branch has a ruleset"
-            else note visibility "Public" "$branch has no ruleset — require pull requests: https://github.com/$slug/settings/rules"; fi ;;
+            else note visibility "Public" "$branch has no ruleset — import ~/dotfiles/lib/protect-main.json at https://github.com/$slug/settings/rules"; fi ;;
         private|internal) ok visibility "Private" "$branch is protected by the push guard only" ;;
         *) note visibility "Unknown" "treat it as public, and $branch as unprotected" ;;
     esac
