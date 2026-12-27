@@ -100,8 +100,13 @@ weekly_report() {
 
         # Full history, private repos too: a repo can become public later
         if command -v gitleaks >/dev/null 2>&1; then
-            gitleaks detect --source "$repo" --no-banner --redact --log-level=fatal >/dev/null 2>&1
-            [ $? -eq 1 ] && echo "$name: gitleaks finds possible secrets in the history (cd there, run: gitleaks detect -v --redact)"
+            # gitleaks also exits with 1 when it fails, so finds get their own code
+            gitleaks detect --source "$repo" --no-banner --redact --log-level=fatal --exit-code 9 >/dev/null 2>&1
+            case $? in
+                0) ;;
+                9) echo "$name: gitleaks finds possible secrets in the history (cd there, run: gitleaks detect -v --redact)" ;;
+                *) echo "$name: gitleaks failed, the history was NOT fully scanned (cd there, run: gitleaks detect -v --redact)" ;;
+            esac
         fi
 
         grep -qE '^[[:space:]]*minimumReleaseAgeExclude' "$repo/pnpm-workspace.yaml" 2>/dev/null \
