@@ -6,6 +6,8 @@
 [pull]
 	rebase = false
 	ff = only
+[push]
+	autoSetupRemote = true
 [core]
 	editor = vim
 	hooksPath = ~/dotfiles/git-hooks
