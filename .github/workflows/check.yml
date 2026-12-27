@@ -22,4 +22,9 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get -qq update && sudo apt-get -qq install -y shellcheck gitleaks jq stow age
       - run: ./check.sh
-      - run: ./verify.sh
+      # A new container, and the upgrade of a host with sudo from the version on main, at the same time
+      - run: |
+          ./verify.sh > fresh.txt 2>&1 & fresh=$!
+          SUDO=1 TOGGLES="SSH_YUBIKEY=true" ./verify.sh origin/main > upgrade.txt 2>&1 & upgrade=$!
+          rc=0; wait $fresh || rc=1; wait $upgrade || rc=1
+          cat fresh.txt upgrade.txt; exit $rc

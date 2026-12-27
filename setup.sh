@@ -16,7 +16,8 @@ DOTFILES_HTTPS_REMOTE="https://github.com/perdrizat/dotfiles.git"
 # container ships no sudo (and NoNewPrivileges would defeat it anyway), while WSL and VMs have
 # one that asks for a password — so `sudo -n true` would be wrong. Without sudo every apt/system
 # step is skipped with a notice (the image provides those packages); everything else runs as usual.
-CAN_SUDO=false; command -v sudo >/dev/null 2>&1 && CAN_SUDO=true
+# NO_SUDO=1 acts like a container on a machine that has sudo (verify.sh).
+CAN_SUDO=false; [ -z "${NO_SUDO:-}" ] && command -v sudo >/dev/null 2>&1 && CAN_SUDO=true
 # Claude's Bash sandbox needs these (CLAUDE_SANDBOX below). A container is its own sandbox.
 $CAN_SUDO && APT_PACKAGES+=(bubblewrap socat)
 # In rootless devbox containers (CAN_SUDO=false), the container itself is the OS sandbox:

@@ -28,7 +28,9 @@ case "$*" in
     *) exit 0 ;;
 esac
 GH
-[ -n "${SUDO:-}" ] && printf '#!/bin/bash\nexit 0\n' > "$H/shim/sudo"
+# Always replaced, so that this never changes the machine it runs on. Without SUDO=1 it acts like a container.
+printf '#!/bin/bash\nexit 0\n' > "$H/shim/sudo"
+if [ -n "${SUDO:-}" ]; then unset NO_SUDO; else export NO_SUDO=1; fi
 chmod +x "$H"/shim/*
 export PATH="$H/shim:$H/bin:$PATH"
 
