@@ -32,8 +32,8 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
 REPORT="$STATE_DIR/housekeeping.txt"
 
 find_repos() {
-    find "$HOME" \( -name node_modules -o -name .cache -o -name .local -o -name .config -o -name .ssh -o -name .gnupg \
-        -o -name .nvm -o -name .tmp -o -name .trash -o -name .pytest_cache -o -name __pycache__ \) -prune \
+    # Hidden folders hold caches, scratch clones and the agents' own repos, not projects
+    find "$HOME" -mindepth 1 \( -name node_modules -o -name __pycache__ -o -name '.*' ! -name .git \) -prune \
         -o -name .git -type d -print -prune 2>/dev/null | sed 's|/\.git$||' | sort
 }
 

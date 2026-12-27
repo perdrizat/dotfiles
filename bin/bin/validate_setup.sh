@@ -182,8 +182,13 @@ if [ -d "$DOTFILES_DIR/.git" ]; then
         # verdict holds whether or not the fetch landed.
         behind=$(git rev-list --count HEAD..origin/main 2>/dev/null || echo "?")
         ahead=$(git rev-list --count origin/main..HEAD 2>/dev/null || echo "0")
-        print_row "dotfiles repo" "${YELLOW}~ Out of sync${NC}" "${behind} behind, ${ahead} ahead"
-        missing_items+=("dotfiles-sync")
+        if [ "$behind" = 0 ]; then
+            # Only ahead: unmerged work, nothing to fix
+            print_row "dotfiles repo" "${GREEN}✓ Ahead${NC}" "$(git branch --show-current): $ahead commit(s) not in main yet"
+        else
+            print_row "dotfiles repo" "${YELLOW}~ Out of sync${NC}" "${behind} behind, ${ahead} ahead"
+            missing_items+=("dotfiles-sync")
+        fi
     elif [ "$fetch_failed" = true ]; then
         # Equal to a ref we could not refresh — report how stale the comparison is.
         if [ -z "$fetch_age" ]; then
