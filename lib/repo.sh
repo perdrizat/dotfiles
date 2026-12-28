@@ -6,13 +6,13 @@ DOTFILES_DIR="${DOTFILES_DIR:-$HOME/dotfiles}"
 GITHUB_OWNER="perdrizat"
 
 # Sets DOTFILES_PROTOCOL and PROJECT_PROTOCOL (https|ssh) from the toggles in .setup.conf.
-#   dotfiles: SSH wherever a key exists, whatever GIT_HTTPS says. Its code runs on every machine,
+#   dotfiles: SSH with SSH_YUBIKEY, whatever GIT_HTTPS says. Its code runs on every machine,
 #             so pushing it should need the YubiKey, not a token that agents can use.
 #   projects: GIT_HTTPS=true uses the gh token (agents can push branches), false uses SSH (only the
-#             user can push). Without a key there is only HTTPS.
+#             user can push). Without SSH_YUBIKEY there is only HTTPS.
 set_git_protocols() {
     DOTFILES_PROTOCOL=https; PROJECT_PROTOCOL=https
-    if [[ "${SSH_YUBIKEY:-false}" == true || "${SSH_LOCAL:-false}" == true ]]; then
+    if [[ "${SSH_YUBIKEY:-false}" == true ]]; then
         DOTFILES_PROTOCOL=ssh
         [[ "${GIT_HTTPS:-true}" == true ]] || PROJECT_PROTOCOL=ssh
     fi

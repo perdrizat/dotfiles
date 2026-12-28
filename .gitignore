@@ -9,3 +9,5 @@
 gh/.config/gh/hosts.yml
 # agy mcp config — contains API key/token, never commit
 gemini/.gemini/config/mcp_config.json
+# ~/.ssh was once linked into this folder on old machines. Never commit what is left there
+/ssh/

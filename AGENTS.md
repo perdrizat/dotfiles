@@ -42,7 +42,6 @@ Top-level folders are stow packages, linked into `$HOME`. New ones are picked up
 | `docs/` | Docs about this repo |
 | `lib/` | `repo.sh`: which repos are ours, HTTPS or SSH |
 | `claude/`, `pi/`, parts of `gemini/`, `gh/` | Templates. The apps rewrite these files, so `setup.sh` deploys a local copy |
-| `ssh/` | Stowed only where a key exists |
 
 `.setup.conf` holds the machine's toggles and is ignored by git. Missing keys are added from `.setup.conf.template`.
 
@@ -60,7 +59,7 @@ Top-level folders are stow packages, linked into `$HOME`. New ones are picked up
 ## GitHub access
 
 - `GIT_HTTPS` in `.setup.conf` decides for all project repos on a machine: HTTPS with the `gh` token (agents can push branches), or
-  SSH (only the user can, with a YubiKey touch). `dotfiles` itself uses SSH wherever there is a key.
+  SSH (only the user can, with a YubiKey touch). `dotfiles` itself uses SSH wherever `SSH_YUBIKEY` is on.
 - **Token:** fine-grained, one per machine, 30–90 days, only the repos worked on there. Contents, pull requests and issues:
   read and write. Never Administration or Workflows. Leave `dotfiles` out, except where it is maintained without a YubiKey.
 - `gh` stores it in plain text in `~/.config/gh/hosts.yml`, so its small scope is the protection. Never `export GH_TOKEN`.

@@ -284,6 +284,12 @@ if [ -f "$TEMPLATE_FILE" ] && [ -f "$CONFIG_FILE" ]; then
         grep -q "^${key}=" "$CONFIG_FILE" || conf_missing_keys+=("$key")
     done < "$TEMPLATE_FILE"
 
+    # Migration 2026-12-29: setup.sh removes the retired key, and turns on SSH_YUBIKEY on WSL
+    if grep -q '^SSH_LOCAL=' "$CONFIG_FILE"; then
+        print_row ".setup.conf SSH_LOCAL" "${YELLOW}~ Retired${NC}" "setup.sh removes it"
+        missing_items+=("conf-key-SSH_LOCAL")
+    fi
+
     if [ ${#conf_missing_keys[@]} -eq 0 ]; then
         print_row ".setup.conf" "${GREEN}✓ Up to date${NC}" "all template keys present"
     else
@@ -302,7 +308,7 @@ for pkg_dir in "$DOTFILES_DIR"/*/; do
     # Dirs an app writes its own runtime state into. They must stay real dirs — setup.sh
     # mkdir -p's each before stowing — so that state lands in $HOME; a fold here silently
     # redirects it into the repo (gh's auth token, agy's config) instead.
-    no_fold=(.claude .ssh .config/gh .gemini/config)
+    no_fold=(.claude .config/gh .gemini/config)
 
     # Collect directories that stow may have folded into directory symlinks (any depth)
     folded_dirs=()
@@ -569,60 +575,27 @@ else
 fi
 fi
 
-# --- SSH --- only where git runs over SSH; an HTTPS machine wants no key and skips the ssh package
+# --- SSH --- only where git runs over SSH; an HTTPS machine wants no key
 if [[ "$DOTFILES_PROTOCOL" == ssh ]]; then
 print_header "SSH"
-
-if [ -s "$HOME/.ssh/id_ed25519" ]; then
-    print_row "SSH private key" "${GREEN}✓ Decrypted${NC}" "~/.ssh/id_ed25519"
-elif [ -f "$HOME/.ssh/id_ed25519" ]; then
-    # Present but 0 bytes — a failed/aborted age decryption. Always a fault regardless of
-    # SSH_LOCAL: re-running setup.sh drops the empty key and retries the decryption.
-    print_row "SSH private key" "${RED}x Empty${NC}" "0-byte key from a failed decryption"
-    missing_items+=("ssh-decrypt")
-elif [ -f "$HOME/.ssh/id_ed25519.age" ]; then
-    # Only a fault when SSH_LOCAL is set — otherwise a local key is intentionally absent
-    # (the machine uses the YubiKey relay or needs no key), so the encrypted .age is fine.
-    if [[ "$SSH_LOCAL" == true ]]; then
-        print_row "SSH private key" "${YELLOW}~ Encrypted${NC}" "Needs age decryption"
-        missing_items+=("ssh-decrypt")
-    else
-        print_row "SSH private key" "${GREEN}✓ Encrypted${NC}" "SSH_LOCAL off — no local key wanted"
-    fi
-else
-    print_row "SSH private key" "${RED}x Missing${NC}" "No key or .age file"
-fi
-
-# Verify .age file matches the repo copy (same encrypted key on all machines)
-if [ -f "$HOME/.ssh/id_ed25519.age" ] && [ -f "$DOTFILES_DIR/ssh/.ssh/id_ed25519.age" ]; then
-    deployed_sum=$(sha256sum "$HOME/.ssh/id_ed25519.age" | cut -d' ' -f1)
-    repo_sum=$(sha256sum "$DOTFILES_DIR/ssh/.ssh/id_ed25519.age" | cut -d' ' -f1)
-    if [ "$deployed_sum" = "$repo_sum" ]; then
-        print_row ".age matches repo" "${GREEN}✓ Match${NC}" "${deployed_sum:0:12}…"
-    else
-        print_row ".age matches repo" "${RED}x Mismatch${NC}" "Deployed .age differs from repo"
-        missing_items+=("stow-ssh")
-    fi
-fi
-
-# Verify public key matches private key
-if [ -s "$HOME/.ssh/id_ed25519" ] && [ -f "$HOME/.ssh/id_ed25519.pub" ]; then
-    priv_pub=$(ssh-keygen -y -f "$HOME/.ssh/id_ed25519" 2>/dev/null | cut -d' ' -f1,2)
-    disk_pub=$(cut -d' ' -f1,2 "$HOME/.ssh/id_ed25519.pub" 2>/dev/null)
-    if [ "$priv_pub" = "$disk_pub" ]; then
-        print_row "Public key matches private" "${GREEN}✓ Match${NC}" ""
-    else
-        print_row "Public key matches private" "${RED}x Mismatch${NC}" "Regenerate with ssh-keygen -y"
-        missing_items+=("ssh-regen-pub")
-    fi
-elif [ -s "$HOME/.ssh/id_ed25519" ] && [ ! -f "$HOME/.ssh/id_ed25519.pub" ]; then
-    print_row "Public key" "${YELLOW}~ Missing${NC}" "Regenerate from private key"
-    missing_items+=("ssh-regen-pub")
-fi
 
 check_perms ".ssh/ permissions" "$HOME/.ssh" "700" "ssh-dir-perms"
 check_perms "Private key permissions" "$HOME/.ssh/id_ed25519" "600" "ssh-key-perms"
 check_perms ".ssh/config permissions" "$HOME/.ssh/config" "644" "ssh-config-perms"
+fi
+
+# Migration 2026-12-29: the shared SSH key is retired. setup.sh removes the link to the encrypted copy and an
+# empty key. A decrypted key is only reported: it may still open other servers, so you decide.
+RETIRED_SSH_KEY="AAAAC3NzaC1lZDI1NTE5AAAAIKoCQDzxaJ4n+foNzMBJ6vCZ2BnPyYk5exXTwN7uOtvX"
+if [ -L "$HOME/.ssh/id_ed25519.age" ] && [ ! -e "$HOME/.ssh/id_ed25519.age" ]; then
+    print_row "Retired SSH key" "${YELLOW}~ Leftover${NC}" "dangling link ~/.ssh/id_ed25519.age"
+    missing_items+=("ssh-retired")
+fi
+if [ -f "$HOME/.ssh/id_ed25519" ] && [ ! -s "$HOME/.ssh/id_ed25519" ]; then
+    print_row "Retired SSH key" "${YELLOW}~ Leftover${NC}" "empty ~/.ssh/id_ed25519"
+    missing_items+=("ssh-retired")
+elif grep -qsF "$RETIRED_SSH_KEY" "$HOME/.ssh/id_ed25519.pub"; then
+    print_row "Retired SSH key" "${YELLOW}~ Still here${NC}" "not needed elsewhere? rm ~/.ssh/id_ed25519 ~/.ssh/id_ed25519.pub"
 fi
 
 # --- SSH Agent Relay (YubiKey) — WSL relays the Windows ssh-agent over a socket ---
@@ -1038,7 +1011,7 @@ setup_items=()
 manual_items=()
 for item in "${unique_items[@]}"; do
     case "$item" in
-        prereq-*|pro-apt-news|pro-mask-services|dotfiles-remote|gh-config|conf-key-*|stow-*|bashrc-loader|ssh-decrypt|ssh-regen-pub|ssh-dir-perms|ssh-key-perms|ssh-config-perms|llm-global|project-files|skills|bin-exec|apt-*|install-*|ff-snap-pin|path-dedup|docker-group|claude-cli|antigravity-cli|claude-settings|agy-settings|gemini-migrate|agy-mcp-config|agy-config-dir|pi-cli|pi-settings|pi-settings-symlink|pi-packages|pi-favorites|pi-model-names|pi-models)
+        prereq-*|pro-apt-news|pro-mask-services|dotfiles-remote|gh-config|conf-key-*|stow-*|bashrc-loader|ssh-retired|ssh-dir-perms|ssh-key-perms|ssh-config-perms|llm-global|project-files|skills|bin-exec|apt-*|install-*|ff-snap-pin|path-dedup|docker-group|claude-cli|antigravity-cli|claude-settings|agy-settings|gemini-migrate|agy-mcp-config|agy-config-dir|pi-cli|pi-settings|pi-settings-symlink|pi-packages|pi-favorites|pi-model-names|pi-models)
             setup_items+=("$item") ;;
         *)
             manual_items+=("$item") ;;
