@@ -51,6 +51,8 @@ Top-level folders are stow packages, linked into `$HOME`. New ones are picked up
   sources its first part.
 - **Agent settings:** the template owns permissions, hooks and policy keys, and replaces the local ones. Local lessons come back
   through `/housekeeping`, with a review, because this repo is public. Claude's sandbox (`CLAUDE_SANDBOX`) is added on hosts only.
+- **pnpm in Claude's sandbox** needs two lock folders in `/run/user/<uid>` and a fixed store (`pnpm_lock_dirs` in `setup.sh`). The
+  folder names are pnpm's internal ones: if pnpm fails with `STORE_DIR_OPEN_OPERATION_LOCK`, look there first.
 - **Node LTS is always installed, before any agent.** Without Node on the `PATH`, an agent's installer brings its own copy.
 - **`fnm env` isn't used:** it needs a writable `/run/user/<uid>`, which some machines don't have.
 - **pi's `defaultModel` is a bare model ID,** without the provider. A `venice/` prefix matches nothing.

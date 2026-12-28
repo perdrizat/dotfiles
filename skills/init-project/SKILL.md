@@ -61,7 +61,14 @@ you change what they cover, and update them in the same pull request".
 2. Try one normal case, then try to break it: wrong and missing input, the same thing twice, without access or as the wrong role.
 3. Write down the steps that worked, with exact commands. Add failures that are expected locally, what costs money or reaches
    real users or data (ask first), and what can only be checked elsewhere.
-4. Follow the finished skill once from the top. **Never write a step that you didn't run,** or mark it as not tested.
+4. On a machine with Claude's sandbox (WSL, VMs), run every command in it, the check command and the dependency install too. Look for
+   blocked hosts, browsers, databases or servers on `localhost`, and files outside the repo. Write down which steps the user has to
+   run with `! <command>`. In a container this can't be tested: say so in the skill.
+   - What the repo always needs goes into its `.claude/settings.json`, as narrow as possible: a host in
+     `sandbox.network.allowedDomains`, a command in `sandbox.excludedCommands`. **Ask first:** both weaken the sandbox for everyone
+     who works on the repo, and an excluded command runs without it.
+   - `.env.example` is the only env file agents can read. Suggest that name for a template that is called something else.
+5. Follow the finished skill once from the top. **Never write a step that you didn't run,** or mark it as not tested.
 
 The frontmatter has `name: verify` and a `description` that says when to use it. Put the skill in the command list of `AGENTS.md`
 too, because not every agent finds it by itself. Leave it out if there is nothing to run, such as in a repo with only texts.
