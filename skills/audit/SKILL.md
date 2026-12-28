@@ -10,8 +10,9 @@ description: Audit a repo's code or docs against what is intended - security, co
 ## Before you start
 
 - You need something to measure against: who may do what, what is trusted, the worst thing that could happen. Look in
-  `AGENTS.md` and `docs/`. If it's missing, draft it from the code, mark everything you can't know as a question for the
-  owner, and settle that first. Otherwise you only compare the code with itself.
+  `AGENTS.md` and `docs/`, above all `docs/SECURITY.md` (the `init-project` skill has an outline). If it's missing, draft it from
+  the code, mark everything you can't know as a question for the owner, and settle that first. Otherwise you only compare the
+  code with itself.
 - Agree on the scope. Work part by part, the smallest first.
 
 ## What counts as a finding

@@ -6,6 +6,7 @@
 # New project:       AGENTS.md, CONTRIBUTING.md, .tmp/. Works before the first commit and without a remote.
 # Existing project:  the old layout (CONTRIBUTING.md for agents, CLAUDE.md/AGENTS.md/GEMINI.md links to it) becomes
 #                    a real AGENTS.md; origin switches to HTTPS or SSH as set by GIT_HTTPS in .setup.conf.
+# The content (AGENTS.md, docs/, a verify skill) is an agent's job: the init-project skill, /init-project in Claude Code.
 # File changes are left uncommitted for review. validate_project.sh lists what this would do.
 
 set -euo pipefail
@@ -70,6 +71,7 @@ migration_blocker() {
 }
 
 status=0
+migrated=false
 
 # --- Agent files ---
 if ! agents_is_real && [ -f CONTRIBUTING.md ] && [ ! -L CONTRIBUTING.md ]; then
@@ -85,12 +87,12 @@ if ! agents_is_real && [ -f CONTRIBUTING.md ] && [ ! -L CONTRIBUTING.md ]; then
         if $in_git && git ls-files --error-unmatch CONTRIBUTING.md >/dev/null 2>&1; then
             unignore_agent_files
             git mv CONTRIBUTING.md AGENTS.md
+            migrated=true
         else
             mv CONTRIBUTING.md AGENTS.md
         fi
-        echo "✓ Renamed CONTRIBUTING.md to AGENTS.md. It may still mention the old layout: search it for CONTRIBUTING and CLAUDE.md."
+        echo "✓ Renamed CONTRIBUTING.md to AGENTS.md. It still describes the old way of working."
         write_contributing
-        echo "  Review with 'git diff HEAD', then commit."
     fi
 fi
 
@@ -111,7 +113,7 @@ elif [ ! -e CONTRIBUTING.md ] && [ ! -L AGENTS.md ]; then
 
 - Check (run before every commit): \`TODO\`
 - Run: \`TODO\`
-- Verify a change in the real thing: \`.claude/skills/verify/SKILL.md\` (TODO: in Claude Code, \`/run-skill-generator\` works out how to run it)
+- Verify a change in the real thing: \`.claude/skills/verify/SKILL.md\` (TODO)
 
 ## Conventions
 
@@ -121,7 +123,7 @@ elif [ ! -e CONTRIBUTING.md ] && [ ! -L AGENTS.md ]; then
 
 - TODO
 EOT
-    echo "✓ Created AGENTS.md — fill in the TODOs"
+    echo "✓ Created AGENTS.md — the TODOs are filled in by /init-project"
     [ -e CONTRIBUTING.md ] || write_contributing
 fi
 
@@ -134,11 +136,21 @@ if ! grep -qxE '/?\.tmp/?' .gitignore 2>/dev/null; then
     echo "✓ .gitignore: .tmp/"
 fi
 
+# Stage the whole migration, or 'git commit -a' and 'git diff HEAD' would leave out the new CONTRIBUTING.md
+if $migrated; then
+    git add CONTRIBUTING.md .gitignore
+    echo "✓ Staged: AGENTS.md (the old CONTRIBUTING.md), a new CONTRIBUTING.md for people, .gitignore. Review with 'git diff --staged'."
+fi
+
 # --- Remote transport (dotfiles' own remote is setup.sh's job) ---
 if $in_git && ! repo_url_ok && ! repo_is_dotfiles; then
     wanted=$(repo_wanted_url)
     git remote set-url origin "$wanted"
     echo "✓ origin is now $wanted"
+fi
+
+if agents_is_real && [ "$status" = 0 ] && project_is_unfinished; then
+    echo "→ Next: start your agent here and run /init-project. It updates AGENTS.md, and writes the docs and the verify skill."
 fi
 
 $in_git || echo "~ Not a git repo yet: run 'git init' when you're ready."

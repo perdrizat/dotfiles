@@ -9,6 +9,8 @@ where it says something different.
 - **Verify in the real thing, not only with tests.** Follow the repo's `verify` skill (`.claude/skills/verify/SKILL.md`): run what you
   changed, then try to break it. If there is none, work out how to run and check this change, and propose the steps as a `verify` skill
   in a separate pull request. Not needed for docs. Say what you ran, what it showed, and what you did not check.
+- **Before you change what a doc covers, read it,** and update it in the same pull request: `docs/PRODUCT.md`, `docs/DESIGN.md`,
+  `docs/SECURITY.md`, or what the repo's `AGENTS.md` lists. Not every repo needs them.
 - **No emojis** in output. For status use `✓` (OK), `~` (warning) and `x` (failed).
 - **Scratch files** go in the repo's `.tmp/`, which git ignores.
 - **Subagents use a cheaper model, never the inherited one.** In Claude Code this is preset (`sonnet`; use `haiku` for simple
@@ -31,7 +33,7 @@ where it says something different.
 - If origin uses SSH, a push needs the user's YubiKey. Then commit, and give them the push command.
 - A `CHANGELOG.md` is written only for releases, in projects that have them, from the commit messages.
 - `AGENTS.md` is for agents and `CONTRIBUTING.md` for people. Keep both short and specific to the repo. `init_project.sh` sets up both,
-  `validate_project.sh` checks them.
+  `validate_project.sh` checks them, and the `init-project` skill fills them in, with the docs and the `verify` skill.
 
 ## Security
 

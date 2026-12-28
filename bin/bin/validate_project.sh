@@ -53,8 +53,13 @@ if [ -f AGENTS.md ] && [ ! -L AGENTS.md ]; then
     fi
     is_link_to_contributing GEMINI.md \
         && bad GEMINI.md "Leftover link" "from an older layout" "remove the GEMINI.md link"
+    if grep -q TODO AGENTS.md; then note AGENTS.md "Has TODOs" "run /init-project in your agent"; fi
+    for doc in PRODUCT DESIGN SECURITY; do
+        [ -f "docs/$doc.md" ] && ! grep -qF "docs/$doc.md" AGENTS.md \
+            && note "docs/$doc.md" "Not in AGENTS.md" "agents won't know when to read it"
+    done
     if repo_has_verify_skill; then ok "verify skill" "Present"
-    else note "verify skill" "Missing" "agents don't know how to check a change by running it"; fi
+    else note "verify skill" "Missing" "run /init-project in your agent: it also updates AGENTS.md and the docs"; fi
     grep -qxE '/?(AGENTS|CLAUDE|GEMINI)\.md' .gitignore 2>/dev/null \
         && bad .gitignore "Hides agent files" "AGENTS.md must be committed" "un-ignore AGENTS.md"
 fi
