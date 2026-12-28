@@ -134,16 +134,25 @@ local_or_empty() { if [ -s "$1" ]; then cat "$1"; else echo '{}'; fi; }
 # the remaining agent credentials are hidden, and nothing is retried unsandboxed (run it yourself with `! cmd`).
 # gh's token stays readable, because gh and git push need it (see claude_settings_target).
 # In containers the key isn't touched.
+# pnpm keeps its locks outside the store, in /run/user/<uid> (or /tmp). Without write access there it can't
+# install, or run a script after a dependency change. Only its two folders are opened, not all of /run/user:
+# the sockets there lead out of the sandbox. .bash_extra creates them at login, because a reboot clears both places.
+pnpm_lock_dirs() {
+    local uid base; uid=$(id -u); base="/run/user/$uid"; [ -d "$base" ] || base=/tmp
+    printf '%s\n' "$base/pnpm-store-operation-locks-$uid" "$base/pnpm-dir-locks-$uid"
+}
+
 claude_sandbox() {
     $CAN_SUDO || { echo null; return; }
     [[ "$CLAUDE_SANDBOX" == true ]] || { echo '{"enabled": false}'; return; }
-    local drives=() d
+    local drives=() locks d
+    mapfile -t locks < <(pnpm_lock_dirs)
     for d in /mnt/?; do [ -d "$d" ] && drives+=("$d"); done
-    jq -n '{
+    jq -n --argjson locks "$(jq -nc '$ARGS.positional' --args "${locks[@]}")" '{
         enabled: true,
         allowUnsandboxedCommands: false,
         network: {allowedDomains: ["github.com", "*.github.com", "*.githubusercontent.com", "registry.npmjs.org"]},
-        filesystem: {allowWrite: ["~/.cache", "~/.npm", "~/.local/share/pnpm", "~/.local/state/dotfiles"], denyRead: $ARGS.positional},
+        filesystem: {allowWrite: (["~/.cache", "~/.npm", "~/.local/share/pnpm", "~/.local/state/dotfiles"] + $locks), denyRead: $ARGS.positional},
         credentials: {files: (["~/.netrc", "~/.pi/agent/auth.json", "~/.gemini/oauth_creds.json",
             "~/.gemini/antigravity-cli/antigravity-oauth-token", "~/.gemini/config/mcp_config.json"] | map({path: ., mode: "deny"}))}
     }' --args ${drives[@]+"${drives[@]}"}
@@ -155,11 +164,15 @@ claude_sandbox_starts() {
 }
 
 claude_settings_target() {
-    jq -n --argjson l "$(local_or_empty "$CLAUDE_SETTINGS")" --argjson sandbox "$(claude_sandbox)" --slurpfile t "$CLAUDE_TEMPLATE" '
+    jq -n --argjson l "$(local_or_empty "$CLAUDE_SETTINGS")" --argjson sandbox "$(claude_sandbox)" --slurpfile t "$CLAUDE_TEMPLATE" --arg store "$HOME/.local/share/pnpm/store" '
         $t[0] as $t | $l + $t
         | .env = (($l.env // {}) + $t.env)
         | if $l.model then .model = $l.model else . end
         | if $sandbox then .sandbox = $sandbox else . end
+        # In the sandbox every writable folder is a mount of its own, so pnpm finds no place to hard-link from and puts
+        # its store into the project. This is the default store, the same one as outside. It copies instead of linking.
+        | if $sandbox.enabled then .env.PNPM_CONFIG_STORE_DIR = $store
+          elif .env.PNPM_CONFIG_STORE_DIR == $store then del(.env.PNPM_CONFIG_STORE_DIR) else . end
         # Read deny rules also apply inside the sandbox, where this one would break gh and git push.
         # So there the Read tool asks instead.
         | "Read(~/.config/gh/hosts.yml)" as $gh
@@ -343,6 +356,9 @@ fi
 if [[ "$INSTALL_CLAUDE" == true ]]; then
     mkdir -p ~/.local/state/dotfiles  # writable in the sandbox, for check_repos.sh --done and --share
     deploy_settings "$CLAUDE_SETTINGS" "$(claude_settings_target)" claude
+    if $CAN_SUDO && [[ "$CLAUDE_SANDBOX" == true ]]; then
+        while IFS= read -r _dir; do [ -d "$_dir" ] || mkdir -m 700 "$_dir"; done < <(pnpm_lock_dirs)
+    fi
 fi
 
 # Global LLM instructions — single source of truth symlinked into each agent's config dir

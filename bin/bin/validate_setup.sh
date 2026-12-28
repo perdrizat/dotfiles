@@ -913,6 +913,14 @@ if [[ "$INSTALL_CLAUDE" == true ]]; then
                 print_row "Claude sandbox" "${RED}x Doesn't start${NC}" "${bwrap_err:0:80}"
                 missing_items+=("claude-sandbox")
             fi
+            lock_dirs_missing=0
+            while IFS= read -r d; do [ -d "$d" ] || lock_dirs_missing=1; done < <(pnpm_lock_dirs)
+            if [ "$lock_dirs_missing" = 0 ]; then
+                print_row "pnpm lock folders" "${GREEN}✓ Present${NC}" "open for the sandbox"
+            else
+                print_row "pnpm lock folders" "${YELLOW}~ Missing${NC}" "pnpm can't install in the sandbox"
+                missing_items+=("claude-settings")
+            fi
         elif ! $CAN_SUDO; then
             print_row "Claude sandbox" "${GREEN}✓ Container${NC}" "the container is the sandbox"
         else
