@@ -9,6 +9,8 @@ new tools and preferences probably aren't, unless we talked about them first.
 4. In the commit body, write one line per change: the git history is the change record. Say in the pull request what you
    tested, and on which system.
 
+Found a security problem? Report it privately, see [docs/SECURITY.md](docs/SECURITY.md#report-a-problem).
+
 This repo is public. Never commit keys, tokens, or details about your machines and projects.
 
 ## Protect `main` in your own repos
