@@ -20,7 +20,7 @@ jobs:
         with:
           fetch-depth: 0 # gitleaks scans the history
           persist-credentials: false
-      - run: sudo apt-get -qq update && sudo apt-get -qq install -y shellcheck gitleaks jq stow age
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y shellcheck gitleaks jq stow
       - run: ./check.sh
       # A new container, and the upgrade of a host with sudo from the version on main, at the same time
       - run: |

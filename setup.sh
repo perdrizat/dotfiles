@@ -7,7 +7,7 @@
 DOTFILES_DIR="$HOME/dotfiles"
 
 # --- Shared variables (also used by validate_setup.sh) ---
-PREREQS=(git curl stow age unzip)
+PREREQS=(git curl stow unzip)
 APT_PACKAGES=(build-essential jq tmux shellcheck gitleaks)
 STOW_SKIP=(.git agents claude pi lib git-hooks skills)
 DOTFILES_SSH_REMOTE="git@github.com:perdrizat/dotfiles.git"
@@ -72,6 +72,17 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
         printf '%s\n' "$_conf" > "$CONFIG_FILE"
         echo "Migrated config: INSTALL_GEMINI_CLI → INSTALL_ANTIGRAVITY=$_gem"
     fi
+    # Migration 2026-12-29: the shared SSH key (SSH_LOCAL) is retired. The old line marks a machine that hasn't
+    # migrated, so this runs once: WSL switches to the YubiKey relay, and can still turn it off afterwards.
+    # CAN_SUDO, because a container on a WSL host sees Microsoft's kernel too.
+    if grep -q '^SSH_LOCAL=' "$CONFIG_FILE"; then
+        _conf=$(grep -v '^SSH_LOCAL=' "$CONFIG_FILE")
+        if $CAN_SUDO && { [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qi microsoft /proc/version 2>/dev/null; }; then
+            _conf=$(sed 's/^SSH_YUBIKEY=[^[:space:]#]*/SSH_YUBIKEY=true/' <<<"$_conf")
+        fi
+        printf '%s\n' "$_conf" > "$CONFIG_FILE"
+        echo "Migrated config: removed SSH_LOCAL, $(grep '^SSH_YUBIKEY=' <<<"$_conf" | tail -1 | grep -o '^[^[:space:]#]*')"
+    fi
     # Append template keys missing from the machine config (with their defaults)
     while IFS= read -r _line; do
         [[ "$_line" =~ ^[[:space:]]*# || -z "${_line// }" ]] && continue
@@ -87,7 +98,7 @@ fi
 INSTALL_RUST=false; INSTALL_NODE=false; INSTALL_ICP=false; INSTALL_PYTHON=false
 INSTALL_DOCKER=false; INSTALL_FF=false; INSTALL_FF_ESR=false; INSTALL_CHROME=false; INSTALL_CLAUDE=false; INSTALL_ANTIGRAVITY=false
 INSTALL_PI=false; PI_PACKAGES="npm:pi-venice"
-SSH_LOCAL=false; SSH_YUBIKEY=false; GIT_HTTPS=true; CLAUDE_SANDBOX=true
+SSH_YUBIKEY=false; GIT_HTTPS=true; CLAUDE_SANDBOX=true
 MORE_APT_PACKAGES=""
 # shellcheck source=/dev/null
 source "$CONFIG_FILE"
@@ -98,14 +109,12 @@ source "$CONFIG_FILE"
 [[ "$INSTALL_ANTIGRAVITY" != true ]] && STOW_SKIP+=(gemini)
 
 # git transport for dotfiles, and for the project repos (GIT_HTTPS): rules and reasons in lib/repo.sh.
-# A machine without an SSH key also gets no ~/.ssh (ssh package skipped).
 source "$DOTFILES_DIR/lib/repo.sh"
 set_git_protocols
 if [[ "$DOTFILES_PROTOCOL" == ssh ]]; then
     DOTFILES_REMOTE="$DOTFILES_SSH_REMOTE"
 else
     DOTFILES_REMOTE="$DOTFILES_HTTPS_REMOTE"
-    STOW_SKIP+=(ssh)
 fi
 
 # --- Agent settings ---
@@ -243,7 +252,7 @@ fi
 
 # Auto-discover and link stow packages
 mkdir -p ~/.claude  # must exist as real dir before stow (Claude Code writes other files here)
-mkdir -p ~/.ssh && chmod 700 ~/.ssh # prevent stow from folding .ssh into a symlink (generated files must not land in repo)
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
 mkdir -p ~/.config/gh # real dir so stow links config.yml individually; gh's secret hosts.yml then stays in $HOME, not the repo
 # Antigravity-only dirs: created/unfolded only when agy is enabled, so a disabled machine's
 # ~/.gemini is left untouched (the gemini stow package is also skipped, see STOW_SKIP above).
@@ -295,7 +304,7 @@ done
 
 # Remove links to files that no longer exist in this repo (stow doesn't). Only dangling links into the
 # repo, never real files. Covers renamed and deleted scripts, config and skills.
-for _link in ~/bin/* ~/.gemini/config/* ~/.gemini/config/skills/* ~/.claude/skills/* ~/.agents/skills/*; do
+for _link in ~/bin/* ~/.gemini/config/* ~/.gemini/config/skills/* ~/.claude/skills/* ~/.agents/skills/* ~/.ssh/id_ed25519.age; do
     if [ -L "$_link" ] && [ ! -e "$_link" ] && [[ "$(readlink -m "$_link")" == "$DOTFILES_DIR"/* ]]; then
         rm -f "$_link" && echo "Removed the leftover link $_link"
     fi
@@ -360,34 +369,9 @@ for _retired in ~/.gemini/AGENTS.md ~/.gemini/skills ~/.gemini/skills.inactive "
     [ -L "$_retired" ] && rm -f "$_retired"
 done
 
-# sort out SSH — decrypt the private key locally only when SSH_LOCAL is set. Opt-in because
-# most machines use the YubiKey relay or need no local key. Independent of SSH_YUBIKEY: a
-# relay machine may still want a decrypted key on disk, so both toggles can be true at once.
-#
-# A failed decryption (wrong passphrase) leaves a 0-byte key behind; drop any such empty key
-# up front so it isn't mistaken for a real one by the pubkey step, validate, or ssh itself.
+# Migration 2026-12-29: a failed decryption of the retired key left an empty file behind
 [ -f ~/.ssh/id_ed25519 ] && [ ! -s ~/.ssh/id_ed25519 ] && rm -f ~/.ssh/id_ed25519 ~/.ssh/id_ed25519.pub
-if [[ "$SSH_LOCAL" == true ]]; then
-    # Decrypt the key when it's missing or empty. age -o creates the output file before it
-    # reads the passphrase, so a wrong passphrase leaves a 0-byte file — verify non-empty and
-    # retry (up to 3 attempts), and never leave a partial key behind.
-    if [ -f ~/.ssh/id_ed25519.age ] && [ ! -s ~/.ssh/id_ed25519 ]; then
-        for _attempt in 1 2 3; do
-            echo "Decrypting SSH key (attempt $_attempt/3)..."
-            rm -f ~/.ssh/id_ed25519
-            (umask 077 && age --decrypt -o ~/.ssh/id_ed25519 ~/.ssh/id_ed25519.age)
-            [ -s ~/.ssh/id_ed25519 ] && chmod 600 ~/.ssh/id_ed25519 && break
-            echo "  decryption failed (wrong passphrase?) — retrying..."
-            rm -f ~/.ssh/id_ed25519
-        done
-        [ -s ~/.ssh/id_ed25519 ] || echo "SSH key decryption failed after 3 attempts — re-run setup.sh to try again."
-    fi
-    # Regenerate public key from private key (pub key is not tracked in git)
-    if [ -s ~/.ssh/id_ed25519 ]; then
-        echo "Regenerating public key from private key..."
-        ssh-keygen -y -f ~/.ssh/id_ed25519 > ~/.ssh/id_ed25519.pub
-    fi
-fi
+
 _fixed_perms=false
 for _perm in 700:~/.ssh 600:~/.ssh/id_ed25519 644:~/.ssh/config; do
     _mode=${_perm%%:*}; _path=${_perm#*:}; _path=${_path/#\~/$HOME}
