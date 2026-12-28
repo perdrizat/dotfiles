@@ -9,7 +9,7 @@ DOTFILES_DIR="$HOME/dotfiles"
 # --- Shared variables (also used by validate_setup.sh) ---
 PREREQS=(git curl stow age unzip)
 APT_PACKAGES=(build-essential jq tmux shellcheck gitleaks)
-STOW_SKIP=(.git agents claude pi lib git-hooks skills)
+STOW_SKIP=(.git agents claude pi lib git-hooks skills docs)
 DOTFILES_SSH_REMOTE="git@github.com:perdrizat/dotfiles.git"
 DOTFILES_HTTPS_REMOTE="https://github.com/perdrizat/dotfiles.git"
 # Can this run install system packages? Probe the capability, not the environment: a devbox

@@ -3,6 +3,9 @@
 Personal dotfiles for WSL and devbox containers, managed with GNU Stow. `setup.sh` deploys and upgrades, `validate_setup.sh`
 checks. **This repo is public, and its code runs on every machine.**
 
+Read this before you change what it covers, and update it in the same pull request: [docs/SECURITY.md](docs/SECURITY.md) (reporting,
+requirements, where secrets are kept).
+
 ## Commands
 
 - `./check.sh`: the check command (syntax, shellcheck, JSON, gitleaks). CI runs the same.
@@ -36,6 +39,7 @@ Top-level folders are stow packages, linked into `$HOME`. New ones are picked up
 | `agents/` | Global instructions for all agents, linked as `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.pi/agent/AGENTS.md` |
 | `skills/` | Skills for all agents, linked one by one into `~/.claude/skills` and `~/.agents/skills` (read by agy and pi) |
 | `git-hooks/` | Global git hooks (`core.hooksPath`): push guard, secret scan, commit message check |
+| `docs/` | Docs about this repo |
 | `lib/` | `repo.sh`: which repos are ours, HTTPS or SSH |
 | `claude/`, `pi/`, parts of `gemini/`, `gh/` | Templates. The apps rewrite these files, so `setup.sh` deploys a local copy |
 | `ssh/` | Stowed only where a key exists |
