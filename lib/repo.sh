@@ -78,3 +78,6 @@ repo_default_branch() {
 repo_has_verify_skill() {
     compgen -G "${1:-.}/.claude/skills/verify/SKILL.md" >/dev/null || compgen -G "${1:-.}/.claude/skills/run-*/SKILL.md" >/dev/null
 }
+
+# AGENTS.md still has gaps, or there's no verify skill: work for the init-project skill
+project_is_unfinished() { grep -q TODO "${1:-.}/AGENTS.md" 2>/dev/null || ! repo_has_verify_skill "${1:-.}"; }

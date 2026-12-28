@@ -19,8 +19,8 @@ with each group and let the user decide. Skip what they don't care about.
 - Look before you delete. A branch goes only if it's merged and has no worktree with changes.
 - Possible secrets in a history: show where, never the value. If one is real, it has to be revoked first; removing it from the
   history comes second. If the repo is public, say so prominently.
-- No `verify` skill: offer to work out how to run and check this project (in Claude Code: `/run-skill-generator`). The user reads the
-  skill before it's committed. Drop it if there is nothing to run.
+- No `verify` skill: offer the `init-project` skill. It also brings `AGENTS.md` and the docs up to date. Drop the item if there is
+  nothing to run.
 
 ## Lessons in a project
 
