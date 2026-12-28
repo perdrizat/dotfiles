@@ -7,7 +7,9 @@ checks. **This repo is public, and its code runs on every machine.**
 
 - `./check.sh`: the check command (syntax, shellcheck, JSON, gitleaks). CI runs the same.
 - `./verify.sh`: runs `setup.sh` twice in a throwaway home, then `validate_setup.sh`. `./verify.sh origin/main` tests the upgrade
-  from that version.
+  from that version. Exit 0 doesn't cover what `validate_setup.sh` lists: read it.
+- The `verify` skill (`.claude/skills/verify/SKILL.md`): which of these to run for which change, what is expected to fail, and how
+  to try the git hooks.
 - `validate_setup.sh || ./setup.sh`: what the user runs on real machines. Don't run `setup.sh` on the real home unless asked.
 
 ## Conventions
