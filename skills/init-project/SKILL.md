@@ -47,7 +47,7 @@ Write only those the repo needs. Each has an outline in [docs.md](docs.md); read
 |---|---|
 | `docs/PRODUCT.md` | Other people use it, or it isn't clear what belongs in it |
 | `docs/DESIGN.md` | It has a user interface |
-| `docs/SECURITY.md` | It has users, stores other people's data, is reachable from a network, or holds secrets |
+| `docs/SECURITY.md` | It has users, stores other people's data, is reachable from a network, or holds secrets. A threat model on about one page |
 
 A small tool or library often needs none; a few lines in `AGENTS.md` are enough. If the repo already covers a topic elsewhere, keep
 that file or move its content, but never have both. `AGENTS.md` lists each doc with what it covers, under the sentence "Read these before
@@ -69,7 +69,7 @@ too, because not every agent finds it by itself. Leave it out if there is nothin
 ## Finish
 
 - **Weaknesses you find don't go into the docs, commits or the pull request.** Tell the user, and write them to
-  `.tmp/audit/findings.md`. Accepted risks go into `docs/SECURITY.md` only if the user agrees, and never in a public repo.
+  `.tmp/audit/findings.md`. Deliberate limits and accepted risks go into `docs/SECURITY.md` only if the user agrees.
 - Check that every link and command in the files works, then run the check command and `validate_project.sh`.
 - Commit AGENTS.md with CONTRIBUTING.md, the docs, and the verify skill separately. Open one pull request. Besides the usual, it
   lists what you removed from the old files and why, and what the user should read most carefully.

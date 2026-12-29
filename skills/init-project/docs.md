@@ -34,23 +34,37 @@ For a command line tool: output format, colors, exit codes, wording of errors.
 
 ## docs/SECURITY.md
 
-What is protected, from whom, and the rules that follow. The `audit` skill measures the code against it.
+A threat model in about one page: what matters, what could go wrong, and what we do about it. It gives agents the owner's judgement.
+Without it they assume the worst and get overcautious, or miss what matters. It is no requirements spec and no list of findings.
 
-- **Report a problem:** a private way to do it, never a public issue
-- **What we protect:** a table of data, where it is stored, who can read it
-- **Threats:** what would hurt most, who could do it, how far each role is trusted. For AI features also: untrusted text in
-  prompts, what the output may trigger, cost
-- **Requirements:** numbered, never renumbered, each one testable ("R3: only the owner can read a report")
-- **What we trust,** and what we check ourselves
-- **Entry points:** every page, route, job, webhook and command, with who may call it and where that is checked. List them from the
-  code, not from memory
-- **Sessions and sign-in**
-- **Rules for code:** what every new entry point has to do
-- **Limits against abuse,** and what happens when the limit check itself fails
-- **Secrets:** names and where they are kept, never values. How to replace one
-- **Dependencies and providers:** who receives which data
-- **Keep and delete data,** including on request
-- **When something is down; back up and restore; if something goes wrong:** steps that someone can follow under stress. Mark those that
-  were never tried
+- **Report a problem:** public repos only. A private way to do it, never a public issue
+- **What we protect:** the few things that matter, who may access them, and the worst that could happen. Secrets by name and place, never
+  the value
+- **Who and what we trust:** roles, services and providers, and where untrusted input comes in. Name the kinds ("public API", "uploaded
+  files", "web pages in a prompt"), not every route
+- **Threats:** the 3-7 that matter, worst first. Each says who does what to what, and our answer: prevent, limit or accept. A threat
+  stays true after a bug is fixed: "a customer reads another customer's data", not "the export lacks a check"
+- **What we don't defend against,** and why. This is what stops overcautious work
+- **Principles:** 3-7, numbered and never renumbered, so that findings can refer to them. Specific to this repo, and including the rules
+  that must never break: "P2: a user can never read another user's data", not "least privilege"
+- **Decisions:** numbered, with date, reason, and when to look at them again
+- **Open questions** for the owner
 
-In a public repo, leave out anything that helps an attacker more than a contributor.
+**How to get there:**
+
+1. Draft it from the code: what is stored, who can sign in, where input from outside arrives, who receives data.
+2. For each place where untrusted input comes in, go through STRIDE: pretending to be someone else, changing data, denying an action,
+   leaking data, making it unavailable or expensive, gaining rights. With AI features also: untrusted text in prompts, and what the
+   output may trigger. This is a checklist for thinking: don't use it as headings, and don't write down what doesn't matter here.
+3. Ask the owner, with your best guess for each: What is the worst that could happen? Whom do we trust, and how far? What do we accept?
+   These answers are the most valuable part of the doc.
+
+**What belongs elsewhere:**
+
+- Every route with its check, and detailed test cases: the `audit` skill works them out from the code, where they can't go stale.
+- Steps for backup, restore and emergencies: `docs/RUNBOOK.md`, only if someone will need them. Mark steps that were never tried.
+- Concrete weaknesses that aren't fixed: `.tmp/audit/findings.md`. A deliberate limit belongs in the doc, in a public repo too ("we
+  don't defend against someone with access to the laptop"). Ask the owner first, and leave out anything that shows how to attack.
+
+**More detail** only if the owner wants it, or if the damage justifies it, such as with payments, health data or many customers. If a
+repo already has a detailed doc, keep it, and suggest a shorter one instead of cutting it.
