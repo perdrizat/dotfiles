@@ -21,6 +21,7 @@ touch "$H/.bashrc" "$H/.profile"
 for c in fnm npm claude agy pi gh; do printf '#!/bin/bash\nexit 0\n' > "$H/shim/$c"; done
 printf '#!/bin/bash\necho "2.1.300 (Claude Code)"\n' > "$H/shim/claude"
 printf '#!/bin/bash\nexit 22\n' > "$H/shim/curl"
+printf '#!/bin/bash\nexit 1\n' > "$H/shim/powershell.exe"  # wsl_ssh_agent.sh would really change Windows
 cat > "$H/shim/gh" <<'GH'
 #!/bin/bash
 case "$*" in

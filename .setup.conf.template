@@ -30,7 +30,7 @@ SSH_YUBIKEY=true        # WSL: relay Windows ssh-agent (YubiKey ed25519-sk) into
 # Switch a repo with init_project.sh; check_repos.sh shows which ones need it.
 GIT_HTTPS=true
 
-# Claude's Bash sandbox. Only used on hosts with sudo (WSL, VMs); a container is its own sandbox
+# Claude's Bash sandbox. Only used on VMs: a container is its own sandbox, and WSL goes without (docs/SECURITY.md)
 CLAUDE_SANDBOX=true
 
 # Additional apt packages (space-separated)
