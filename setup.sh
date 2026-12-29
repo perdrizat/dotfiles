@@ -571,10 +571,11 @@ case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
     *) export PATH="$HOME/.local/bin:$PATH" ;;
 esac
-# Always install LTS: a no-op when it is current, an upgrade when not. The `default` alias is
+# Install the newest LTS unless lts-latest already points to it. The `default` alias is
 # repointed at it in the same breath — fnm pins that alias to whatever version was installed
 # first, so leaving it alone keeps every new shell starting the stale one forever.
-fnm install --lts
+_lts=$(fnm ls-remote --lts --latest | cut -d' ' -f1)
+[[ "$(readlink -f ~/.local/share/fnm/aliases/lts-latest)" == */"$_lts"/installation ]] || fnm install --lts
 fnm default lts-latest
 # Make fnm available in this script (bashrc guard blocks source in non-interactive shells).
 # node/npm go on PATH from the resolved default alias rather than `fnm env`: the latter creates a
