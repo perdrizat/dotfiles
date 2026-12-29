@@ -10,19 +10,13 @@ Say which file is affected and how to reproduce it. This is a one-person project
 
 Only the current `main` is supported.
 
-## Requirements
+## What we protect
 
-- **R1:** No secret is committed in plain text. `check.sh` and the pre-push hook scan with gitleaks.
-- **R2:** Nothing in the repo describes the owner's machines or projects in detail, or an unfixed weakness.
-- **R3:** Nothing is copied from a machine into this repo without a review.
-- **R4:** Agents reach `main` only through a pull request that the owner merges.
-- **R5:** GitHub Actions are pinned to a commit, and the workflow token can only read.
-- **R6:** In doubt, the stricter setting. A machine without sudo is a devbox container, WSL is recognised, and everything else is
-  set up as a VM, with Claude's sandbox on.
+- **The machines this runs on.** Worst case: a bad change to `main` runs as the user on all of them, with sudo on some.
+- **The secrets on them,** and through those the GitHub repos and paid accounts.
+- **The owner's privacy:** this repo is public, and so is its history.
 
-## Secrets
-
-These stay on the machine. Files that hold them are ignored by git or lie outside the repo.
+Secrets stay on the machine. The files that hold them are ignored by git or lie outside the repo:
 
 | Secret | Where |
 |---|---|
@@ -31,6 +25,41 @@ These stay on the machine. Files that hold them are ignored by git or lie outsid
 | Linear API key | `~/.gemini/config/mcp_config.json` |
 
 To replace one: revoke it at the provider, create a new one, then sign in again with the tool that uses it.
+
+## Who and what we trust
+
+- **The owner,** who alone merges to `main`.
+- **GitHub, and the vendors whose tools `setup.sh` installs.** Their installers and packages run with the user's rights.
+- **Agents: to do the work, not to decide.** They make mistakes, and text they read can mislead them.
+- **Not trusted:** websites, issues, pull requests from others, logs and other repos. Agents read all of these.
+
+## Threats
+
+Worst first.
+
+| Threat | Our answer |
+|---|---|
+| Someone, or a misled agent, gets a harmful change into `main`, and every machine runs it | Prevent: `main` has a ruleset and needs a pull request, the owner merges (P4), and the CI token can only read (P5) |
+| A misled agent misuses the secrets or files it can reach | Limit: one project per environment (D1), secrets with a small scope and an end date |
+| A vendor or package is taken over, and `setup.sh` installs it | Limit: npm packages must be at least 7 days old, and GitHub Actions are pinned (P5). Installers run as the vendor publishes them |
+| A secret or private detail ends up in this public repo | Prevent: secret scans (P1) and a review of everything that comes from a machine (P2, P3) |
+| A setup mistake leaves a machine less protected than it seems | Prevent: the stricter setting in doubt (P6), and `validate_setup.sh` reports what differs |
+
+## What we don't defend against
+
+- **An agent or program that wants to do harm, inside its own environment.** The git hooks and permission rules prevent mistakes, not
+  intent: `--no-verify` skips the hooks, and the rules are no sandbox. The environment is the boundary (D1).
+- **An agent in WSL that reaches for Windows** (D2).
+
+## Principles
+
+- **P1:** No secret is committed in plain text. `check.sh` and the pre-push hook scan with gitleaks.
+- **P2:** Nothing in the repo describes the owner's machines or projects in detail, or an unfixed weakness.
+- **P3:** Nothing is copied from a machine into this repo without a review.
+- **P4:** Agents reach `main` only through a pull request that the owner merges.
+- **P5:** GitHub Actions are pinned to a commit, and the workflow token can only read.
+- **P6:** In doubt, the stricter setting. A machine without sudo is a devbox container, WSL is recognised, and everything else is
+  set up as a VM, with Claude's sandbox on.
 
 ## Decisions
 
@@ -43,7 +72,7 @@ To replace one: revoke it at the provider, create a new one, then sign in again 
 - **D3: Claude's Bash sandbox isn't used in WSL (2026-12-29).** It covers only the shell commands of one agent, and Claude's docs
   say it isn't a security boundary. It also broke projects' own checks: no DNS, placeholder files in the repo, `.env.example`
   unreadable. Look at this again if WSL has to be separated from Windows, or if a sandbox covers all agents. This doesn't cover VMs,
-  which keep the sandbox (`CLAUDE_SANDBOX`, see R6).
+  which keep the sandbox (`CLAUDE_SANDBOX`, see P6).
 
 What follows from them:
 
@@ -51,8 +80,3 @@ What follows from them:
   obvious ways, not a script. So each secret there needs a small scope and an end date, and production secrets don't belong there.
 - **The `docker` group (`INSTALL_DOCKER`) is as good as root** in that environment, without a password.
 - What an agent can't do alone: push over SSH, which needs a touch of the YubiKey.
-
-## What the protections can't do
-
-- The git hooks prevent mistakes, not intent: `--no-verify` skips them.
-- The agents' permission rules are no sandbox, see [Decisions](#decisions).
