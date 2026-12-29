@@ -47,7 +47,8 @@ Without it they assume the worst and get overcautious, or miss what matters. It 
 - **What we don't defend against,** and why. This is what stops overcautious work
 - **Principles:** 3-7, numbered and never renumbered, so that findings can refer to them. Specific to this repo, and including the rules
   that must never break: "P2: a user can never read another user's data", not "least privilege"
-- **Decisions:** numbered, with date, reason, and when to look at them again
+- **Decisions:** only the major ones, which shape the principles or another section here. Numbered, with date, reason, and when to look
+  at them again. The reasons for smaller choices belong in the commit message
 - **Open questions** for the owner
 
 **How to get there:**
