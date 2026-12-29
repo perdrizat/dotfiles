@@ -20,7 +20,8 @@ requirements, where secrets are kept).
 These override the global instructions (`agents/AGENTS.md`):
 
 - **No TDD, no `test_*.sh` files.** Use the commands above.
-- **Two kinds of machine:** WSL and VMs have sudo, containers don't (`CAN_SUDO` in `setup.sh`). Every change must work on both.
+- **Three kinds of machine:** WSL and VMs have sudo, containers don't (`CAN_SUDO` and `IS_WSL` in `setup.sh`). Every change must work
+  on all of them.
 - **`setup.sh` upgrades existing machines, and a second run changes nothing.** `validate_setup.sh` must notice the old state, and
   must not fail for something `setup.sh` can't fix.
 - **`setup.sh` changes no other repo.** `check_repos.sh` finds repos that need work, `validate_project.sh` explains,
@@ -50,7 +51,9 @@ Top-level folders are stow packages, linked into `$HOME`. New ones are picked up
 - **`setup.sh` is piped from curl on new machines,** so everything before the clone must be self-contained. `validate_setup.sh`
   sources its first part.
 - **Agent settings:** the template owns permissions, hooks and policy keys, and replaces the local ones. Local lessons come back
-  through `/housekeeping`, with a review, because this repo is public. Claude's sandbox (`CLAUDE_SANDBOX`) is added on hosts only.
+  through `/housekeeping`, with a review, because this repo is public.
+- **Claude's sandbox (`CLAUDE_SANDBOX`) is only used on VMs.** WSL goes without it on purpose, see
+  [docs/SECURITY.md](docs/SECURITY.md#decisions).
 - **pnpm in Claude's sandbox** needs two lock folders in `/run/user/<uid>` and a fixed store (`pnpm_lock_dirs` in `setup.sh`). The
   folder names are pnpm's internal ones: if pnpm fails with `STORE_DIR_OPEN_OPERATION_LOCK`, look there first.
 - **Node LTS is always installed, before any agent.** Without Node on the `PATH`, an agent's installer brings its own copy.

@@ -22,8 +22,8 @@ export PATH
 [ -n "$XDG_RUNTIME_DIR" ] && [ ! -d "$XDG_RUNTIME_DIR" ] && unset XDG_RUNTIME_DIR
 
 # pnpm's lock folders, for Claude's sandbox: it can only open folders that exist when it starts, and a reboot
-# clears these. Same paths as pnpm_lock_dirs in setup.sh. Containers have no bwrap and don't need them.
-if command -v bwrap >/dev/null 2>&1; then
+# clears these. Same paths as pnpm_lock_dirs in setup.sh. Only VMs use the sandbox.
+if [ -z "${WSL_DISTRO_NAME:-}" ] && command -v bwrap >/dev/null 2>&1; then
     _uid=$(id -u); _base="/run/user/$_uid"; [ -d "$_base" ] || _base=/tmp
     for _dir in "$_base/pnpm-store-operation-locks-$_uid" "$_base/pnpm-dir-locks-$_uid"; do
         [ -d "$_dir" ] || mkdir -m 700 "$_dir" 2>/dev/null

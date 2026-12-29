@@ -923,6 +923,8 @@ if [[ "$INSTALL_CLAUDE" == true ]]; then
             fi
         elif ! $CAN_SUDO; then
             print_row "Claude sandbox" "${GREEN}✓ Container${NC}" "the container is the sandbox"
+        elif $IS_WSL; then
+            print_row "Claude sandbox" "${GREEN}✓ Off${NC}" "not used in WSL, see docs/SECURITY.md"
         else
             print_row "Claude sandbox" "${YELLOW}~ Off${NC}" "CLAUDE_SANDBOX=false in .setup.conf"
         fi

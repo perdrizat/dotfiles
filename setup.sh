@@ -18,8 +18,11 @@ DOTFILES_HTTPS_REMOTE="https://github.com/perdrizat/dotfiles.git"
 # step is skipped with a notice (the image provides those packages); everything else runs as usual.
 # NO_SUDO=1 acts like a container on a machine that has sudo (verify.sh).
 CAN_SUDO=false; [ -z "${NO_SUDO:-}" ] && command -v sudo >/dev/null 2>&1 && CAN_SUDO=true
-# Claude's Bash sandbox needs these (CLAUDE_SANDBOX below). A container is its own sandbox.
-$CAN_SUDO && APT_PACKAGES+=(bubblewrap socat)
+# WSL itself, not a container on a WSL host. NO_WSL=1 acts like a VM (verify.sh).
+IS_WSL=false
+if $CAN_SUDO && [ -z "${NO_WSL:-}" ] && { [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qi microsoft /proc/version 2>/dev/null; }; then IS_WSL=true; fi
+# Claude's Bash sandbox needs these (CLAUDE_SANDBOX below). It is only used on VMs.
+$CAN_SUDO && ! $IS_WSL && APT_PACKAGES+=(bubblewrap socat)
 # In rootless devbox containers (CAN_SUDO=false), the container itself is the OS sandbox:
 # auto-approve tools there (`always-proceed`), while interactive hosts keep `request-review`.
 AGY_TOOL_PERMISSION="request-review"; $CAN_SUDO || AGY_TOOL_PERMISSION="always-proceed"
@@ -74,10 +77,9 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     fi
     # Migration 2026-12-29: the shared SSH key (SSH_LOCAL) is retired. The old line marks a machine that hasn't
     # migrated, so this runs once: WSL switches to the YubiKey relay, and can still turn it off afterwards.
-    # CAN_SUDO, because a container on a WSL host sees Microsoft's kernel too.
     if grep -q '^SSH_LOCAL=' "$CONFIG_FILE"; then
         _conf=$(grep -v '^SSH_LOCAL=' "$CONFIG_FILE")
-        if $CAN_SUDO && { [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qi microsoft /proc/version 2>/dev/null; }; then
+        if $IS_WSL; then
             _conf=$(sed 's/^SSH_YUBIKEY=[^[:space:]#]*/SSH_YUBIKEY=true/' <<<"$_conf")
         fi
         printf '%s\n' "$_conf" > "$CONFIG_FILE"
@@ -102,6 +104,7 @@ SSH_YUBIKEY=false; GIT_HTTPS=true; CLAUDE_SANDBOX=true
 MORE_APT_PACKAGES=""
 # shellcheck source=/dev/null
 source "$CONFIG_FILE"
+$IS_WSL && CLAUDE_SANDBOX=false  # whatever the config says, on purpose: docs/SECURITY.md
 
 # When Antigravity is disabled, skip its stow package (agy skills + settings template) so
 # neither setup nor validate provisions or flags agy config. Done after sourcing the config
@@ -130,7 +133,7 @@ AGY_TEMPLATE="$DOTFILES_DIR/gemini/.gemini/antigravity-cli/settings.json"
 
 local_or_empty() { if [ -s "$1" ]; then cat "$1"; else echo '{}'; fi; }
 
-# Claude's Bash sandbox, only on hosts: writes stay in the project and package caches, Windows drives and
+# Claude's Bash sandbox, only on VMs: writes stay in the project and package caches, Windows drives and
 # the remaining agent credentials are hidden, and nothing is retried unsandboxed (run it yourself with `! cmd`).
 # gh's token stays readable, because gh and git push need it (see claude_settings_target).
 # In containers the key isn't touched.
@@ -418,6 +421,7 @@ fi
 apt_install=("${APT_PACKAGES[@]}")
 [[ "$INSTALL_PYTHON" == true ]] && apt_install+=(python3 python3-pip python3-venv)
 [[ "$INSTALL_DOCKER" == true ]] && apt_install+=(docker-compose-v2)
+$IS_WSL && [[ "$SSH_YUBIKEY" == true ]] && apt_install+=(socat)
 # Add machine-specific packages from config
 if [ -n "$MORE_APT_PACKAGES" ]; then
     read -ra more_pkgs <<< "$MORE_APT_PACKAGES"
