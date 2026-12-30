@@ -3,8 +3,8 @@
 Personal dotfiles for WSL and devbox containers, managed with GNU Stow. `setup.sh` deploys and upgrades, `validate_setup.sh`
 checks. **This repo is public, and its code runs on every machine.**
 
-Read this before you change what it covers, and update it in the same pull request: [docs/SECURITY.md](docs/SECURITY.md) (reporting,
-requirements, where secrets are kept).
+Read this before you change what it covers, and update it in the same pull request: [docs/SECURITY.md](docs/SECURITY.md) (threat
+model, principles, decisions, where secrets are kept).
 
 ## Commands
 
